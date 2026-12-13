@@ -1,0 +1,15 @@
+{
+  "name": "context-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.22.0" },
+  "bin": { "context-agent": "./dist/cli.js" },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "cli": "node dist/cli.js"
+  },
+  "devDependencies": { "@types/node": "^22.19.0", "typescript": "~5.9.3" }
+}

@@ -1,0 +1,60 @@
+# Project Decisions (ADR Log)
+
+本文档持续记录项目已经拍板的架构、产品与工程决策，避免重复讨论。
+
+---
+
+## D1. 首期目标 Coding Agent（已定）
+- **决策**：聚焦以下 4 个目标 Agent：
+  1. **Claude Code**
+  2. **Codex**（CLI & Desktop）
+  3. **Antigravity**
+  4. **OpenCode**
+- **依据**：已完成四家本机实测与官方文档核查，详见 [横向对比](research/comparison.md)。
+
+---
+
+## D2. 跨平台策略：Windows + macOS（已定）
+- **决策**：项目必须同时支持 Windows 与 macOS（以及 Linux）。
+- **在无实体 Mac 下的工程保障**：
+  1. **薄平台适配层**：将默认路径、路径规范化（`\\?\`、`file://` URI、symlink）、Shell Hook 包装、文件监听收口到独立适配层，核心逻辑完全平台无关。
+  2. **GitHub Actions `macos-latest` CI**：利用开源仓库免费的 Apple Silicon Runner 跑单元测试，并复用「隔离目录 + 本地模拟模型端点」方案对 Claude Code / Codex / OpenCode CLI 做真实 macOS 端到端实测。
+  3. **Desktop App 差异兜底**：CI 无法测到的 GUI Desktop 差异，通过内置诊断命令（`doctor`）+ 社区反馈 / 按需云端 Mac 验证补齐。
+
+---
+
+## D3. 核心技术栈：TypeScript + Node.js（暂定主选，待进入编码前复核）
+- **决策**：选用 **TypeScript + Node.js（ESM）** 作为主实现栈。
+- **核心理由**：
+  1. **零门槛跨平台分发**：一套代码跑通 Windows / macOS / Linux，直接通过 `npm` / `npx` 安装，彻底绕开原生二进制的 macOS 交叉编译与 Apple Notarization 公证门槛。
+  2. **生态与同构优势**：OpenCode 插件原生为 JS/TS；MCP SDK、LLM SDK、文件监听、SQLite 读取生态成熟；未来 Web UI 前端与后端完全同构、共享类型。
+  3. **强类型适配**：适合把四家差异较大的本地 Transcript / SQLite Schema 收敛到严谨的统一事件模型。
+- **性能边界约束**：Hook 触发脚本必须保持极薄（无重依赖，直接读预生成的本地上下文文件或连本地 Daemon），保证每次 `UserPromptSubmit` / `PreInvocation` 调用低延迟、无感。
+
+---
+
+## D4. 产品核心方向（已确立原则）
+- **决策**：工具本身是一个独立运行的 **Context Agent**，不做纯被动式向量 RAG。
+- **核心方向**：统一采集四家本地 Transcript 只是基础；核心价值在于让 Context Agent 自主做**文档工作**、自主判断跨 Session 关联，并在合适的时机将相关上下文主动、无感地注入到正在工作的 Session 中。
+- **实施原则**：优先走四家已支持的“下一次模型请求前”无感入口（Hook / 插件），配合严格的防回环机制（本地发送指纹 + 平台特征过滤）。
+
+---
+
+## D5. Context Agent 模型接入与核心架构基线（v1 设计定稿）
+- **模型接入**：数据全程 Local-first（无云端同步、无向量库），但 Context Agent 的推理模型**支持用户自由配置标准 OpenAI / Anthropic 兼容 API（含本地 Ollama 等兼容端点）**，不锁死纯本地小模型权重。
+- **数据与文档分层**：SQLite（7 张核心表，负责游标、统一事件、文件触达、轻量知识索引与注入防回环账本）+ 项目独立 Markdown 文档（5 类清晰文档，不污染目标仓库 Git）。
+- **自身上下文管理**：采用**无状态短任务唤醒**（每次从空窗口启动）+ 固定 Token 硬预算（轻判断 ≤4K / 整理 ≤12K）+ 受控只读按需取证，杜绝自身 Context Window 随项目周期膨胀或摘要腐化。
+- **详细设计**：见 [统一数据模型](design/unified-data-model.md) 与 [系统架构与工作流](design/context-agent-architecture.md)。
+
+---
+
+## D6. 双通道交互与四家差异化接入策略（已定）
+- **双通道互补**：
+  1. **主动无感注入（Push，主通道）**：后台自主检测、判断并预编译，在下一次模型请求前无感交付。
+  2. **自主按需查询（Pull，补充通道）**：允许 Coding Agent 在需要深入追查历史决策、其他会话进展或文件改动背景时，主动查询统一历史与项目知识（返回高信噪比 `TurnView` / 文档条目，而非原始噪声，也不走劣质向量 RAG）。
+- **不强行一刀切，按四家原生能力分别选最优接入形态**（底层共用同一套 Daemon 本机 IPC）：
+  - **Claude Code**：Push 用全局 `SessionStart` / `UserPromptSubmit` 极薄 Hook；Pull 用极薄本地 stdio MCP Server（`~/.claude.json`）。
+  - **Codex**：Push 用全局 `hooks.json` 极薄 Hook（`/hooks` 信任）；Pull 用极薄本地 stdio MCP Server（`~/.codex/config.toml`）。
+  - **OpenCode**：Push 与 Pull 可统一收口在全局 ESM 插件中（Push 用 `experimental.chat.system.transform`，Pull 直接通过插件 `tool` 接口注册原生工具，也兼容 MCP）。
+  - **Antigravity**：Push 待实测验证后用全局 `hooks.json`（`PreInvocation` / `SessionStart`）；Pull 用极薄本地 stdio MCP Server（`~/.gemini/config/mcp_config.json`）。
+  - **通用兜底**：同时提供 `context-agent query` CLI 子命令。
