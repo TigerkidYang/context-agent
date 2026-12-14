@@ -11,7 +11,7 @@
 
 <p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a></p>
 
-<img src="assets/hero-sync.svg" width="100%" alt="Selective sync concept. Claude Code records an export decision for Codex while the login session stays quiet." />
+<img src="assets/hero-sync.webp" width="100%" alt="Context Agent reads four local sessions and records Claude Code’s decision to return [] for empty exports in decisions.md. Only Codex needs the update. Antigravity and OpenCode keep working uninterrupted." />
 
 **Available today** · Milestone 1 reads local transcripts and builds an offline SQLite index. The animation shows the planned delivery flow. The CLI does not install hooks or inject messages.
 

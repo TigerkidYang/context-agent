@@ -11,7 +11,7 @@
 
 <p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a></p>
 
-<img src="assets/hero-sync.svg" width="100%" alt="选择性同步示意。Claude Code 的导出决策传给 Codex，登录页会话不受打扰。" />
+<img src="assets/hero-sync.webp" width="100%" alt="Context Agent 读取四个本地会话，将 Claude Code 的「导出结果为空时返回 []」决策写入 decisions.md，仅同步给负责调用方的 Codex。Antigravity 和 OpenCode 继续工作，不受打扰。" />
 
 **当前可用** · 里程碑 1 支持只读采集本机会话并建立离线 SQLite 索引。上图演示规划中的投递流程。当前 CLI 不会安装 Hook 或注入消息。
 
