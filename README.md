@@ -1,22 +1,75 @@
-# Context Agent
+<h1 align="center">Context Agent</h1>
 
-> An agent-driven, local-first shared context layer for working across multiple coding agents simultaneously.
+<p align="center">A local-first context layer for coding agents working in parallel on the same project.</p>
 
-## 愿景
+<p align="center">
+  <a href="https://github.com/TigerkidYang/context-agent/actions/workflows/ci.yml"><img src="https://github.com/TigerkidYang/context-agent/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Status" /></a>
+  <img src="https://img.shields.io/badge/Node.js-%3E%3D22.22-10B981" alt="Node.js &gt;=22.22" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-38BDF8" alt="License MIT" /></a>
+  <img src="https://img.shields.io/badge/Runtime%20Deps-0-CBD5E1" alt="Zero Runtime Deps" />
+</p>
 
-如今开发者经常会在同一个项目上同时使用多种本地 Coding Agent（**Claude Code、Codex、Antigravity、OpenCode**）。这些工具的 session transcript 都保存在本地，但彼此之间上下文完全隔离。
+<p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a></p>
 
-**Context Agent** 的目标是实现跨 Coding Agent 的**无感上下文互通**——而且这个工具本身不是一个被动的向量检索库，而是**一个独立运行的 Agent**。它持续读取各家 Agent 的本地会话记录，统一归纳、自主维护项目文档与上下文关联，并在合适的时候将其他 Session 中的关键信息主动注入到正在工作的 Agent 中。
+<img src="assets/hero-sync.svg" width="100%" alt="Selective sync concept. Claude Code records an export decision for Codex while the login session stays quiet." />
 
-## 当前阶段
+**Available today** · Milestone 1 reads local transcripts and builds an offline SQLite index. The animation shows the planned delivery flow. The CLI does not install hooks or inject messages.
 
-已完成四家目标 Agent 的本机实测与 **v1 统一数据模型及系统架构设计定稿**，准备进入 **Milestone 1（统一采集 + 离线回放验证）** 实现阶段。
+## Why Context Agent?
 
-## 文档导航
+- **Keep parallel sessions in sync.** Claude Code changes the export API to return `[]` for empty results. Codex needs that contract for the caller on its next request. OpenCode can keep working on login without an interruption.
+- **Keep decisions readable.** A dedicated agent will follow changes across sessions, revise Markdown files and link decisions to their sources. You can review what changed without reconstructing a decision from vector search results.
+- **Bound each task.** The runner starts fresh for each routing or editing job. It reads only the relevant turns and splits large jobs by topic. Project history stays on disk.
 
-- [概念与核心思考](docs/concept.md)：项目的原始出发点、核心定位与候选思路。
-- [已拍板决策 (ADR)](docs/decisions.md)：目标 Agent、跨平台策略、技术栈与核心设计基线。
-- [v1 统一数据模型](docs/design/unified-data-model.md)：三层数据粒度、统一 TS 类型、四家精确映射与 7 张 SQLite 核心表。
-- [v1 系统架构与工作流](docs/design/context-agent-architecture.md)：文档体系、3 级事件驱动、Session 认知追踪、主动注入防回环与自身 Context Management。
-- [四家 Agent 技术调研与实测](docs/research/comparison.md)：Claude Code、Codex、Antigravity、OpenCode 的本机实测对比与单项报告。
-- [待决问题](docs/open-questions.md)：剩余待验证项与演进记录。
+## Supported Coding Agents
+
+All four readers ship today. Push and pull describe the [planned integrations](docs/design/context-agent-architecture.md). Status reflects [isolated Windows tests](docs/research/comparison.md) of the host applications.
+
+| Agent | Storage | Push | Pull | Status |
+| --- | --- | --- | --- | --- |
+| Claude Code | JSONL | `SessionStart` / `UserPromptSubmit` | stdio MCP | Hook context captured |
+| Codex | SQLite + JSONL | Same hooks, trust required | stdio MCP | Trusted hooks captured |
+| Antigravity | JSONL + SQLite | `SessionStart` / `PreInvocation` | stdio MCP | Live reads verified, injection unverified |
+| OpenCode | SQLite WAL | Plugin · `experimental.chat.system.transform` | Native plugin tool | System context captured |
+
+## Architecture
+
+<img src="assets/architecture.svg" width="100%" alt="Target architecture with four local readers, SQLite, Markdown memory, a stateless runner and push and pull delivery." />
+
+The four readers normalize events into seven SQLite tables and group them into `TurnView` digests. The planned runner caps input at 4,000 tokens for routing and 12,000 for document updates. Fingerprints and platform markers keep delivered text from feeding back into memory.
+
+## Quick Start (Milestone 1 — Read-Only Foundation)
+
+From the repository root with Node.js **22.22.0 or later** and npm installed, run
+
+```sh
+npm install
+npm run build
+node dist/cli.js doctor
+node dist/cli.js ingest
+node dist/cli.js inspect
+```
+
+1. `doctor` checks which local sources are present and readable.
+2. `ingest` reads available histories and writes to `~/.context-agent/state.sqlite` plus a project index under `~/.context-agent/projects/`. Source files stay untouched. Use `ingest --agent codex` to limit collection to one agent.
+3. `inspect` lists projects and sessions as JSON. Add `--turns --limit 5` to see up to five recent turn digests for the first session returned.
+
+The index may contain private transcript content. Keep it local. To change the destination, pass the same `--data-dir DIR` to all three commands.
+
+## Roadmap
+
+- ✅ **Milestone 1** · Read-only adapters, SQLite storage and offline turn inspection.
+- 🚧 **Milestone 2** · Evaluate document quality through offline replay, then test Claude Code → Codex delivery and loop prevention in isolation.
+- 📋 **Milestone 3** · Add the OpenCode plugin, verify Antigravity injection and test the full CLI workflow on macOS.
+
+## Documentation
+
+The design notes and research reports are in Chinese.
+
+- [Concept](docs/concept.md) · [Decisions](docs/decisions.md) · [Open questions](docs/open-questions.md)
+- [Unified data model](docs/design/unified-data-model.md) · [Architecture and workflows](docs/design/context-agent-architecture.md)
+- [Cross-agent comparison](docs/research/comparison.md) · [Claude Code](docs/research/claude-code.md) · [Codex](docs/research/codex.md) · [Antigravity](docs/research/antigravity.md) · [OpenCode](docs/research/opencode.md)
+
+## License
+
+[MIT](LICENSE) © 2026 TigerkidYang

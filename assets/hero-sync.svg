@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="440" viewBox="0 0 960 440" role="img" aria-labelledby="title desc">
+  <title id="title">Selective context sync</title>
+  <desc id="desc">Claude Code records an empty export decision. Only Codex receives it. Antigravity can query, and OpenCode stays silent.</desc>
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r=".85" fill="#304157" opacity=".54"/>
+    </pattern>
+  </defs>
+  <style>
+    text { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+    .bold { font-weight: 600 }
+    .label { font-weight: 600; letter-spacing: 1px }
+    .decision, .update, .inject { animation: decision 9s ease-in-out infinite }
+    .update { animation-name: update }
+    .inject { animation-name: inject }
+    @keyframes decision { 0%, 100% { opacity: .55 } 9%, 80% { opacity: 1 } }
+    @keyframes update { 0%, 29%, 100% { opacity: .55 } 36%, 80% { opacity: 1 } }
+    @keyframes inject { 0%, 59%, 100% { opacity: .55 } 67%, 86% { opacity: 1 } }
+    @media (prefers-reduced-motion: reduce) {
+      .decision, .update, .inject { animation: none }
+      .pulse { display: none }
+    }
+  </style>
+  <rect x="0.5" y="0.5" width="959" height="439" rx="14" fill="#0B0F17" stroke="#1E293B"/>
+  <rect x="1" y="1" width="958" height="438" rx="14" fill="url(#dots)" stroke="none"/>
+  <text x="26" y="33" fill="#A1B1C6" font-size="12" class="mono label">LOCAL SESSIONS</text>
+  <text x="401" y="33" fill="#A1B1C6" font-size="12" class="mono label">PROJECT MEMORY</text>
+  <text x="732" y="33" fill="#A1B1C6" font-size="12" class="mono label">DELIVERY PREVIEW</text>
+  <path d="M310 88 C354 88 355 139 400 139" fill="none" stroke="#D97757" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M400 227 C355 227 355 171 310 171" fill="none" stroke="#10B981" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M310 254 C350 254 358 303 400 303" fill="none" stroke="#38BDF8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+  <path d="M310 337 H349" fill="none" stroke="#516177" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 6"/>
+  <path d="M350 331 v12" fill="none" stroke="#516177" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M392 134 l7 5 -7 5" fill="none" stroke="#D97757" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M318 166 l-7 5 7 5" fill="none" stroke="#10B981" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="24" y="52" width="286" height="72" rx="10" fill="#111B29" stroke="#26364B"/>
+  <circle cx="45" cy="74" r="8" fill="#D97757" opacity=".12"/>
+  <circle cx="45" cy="74" r="4" fill="#D97757"/>
+  <text x="62" y="79" fill="#EDF3FA" font-size="16" class="bold">Claude Code</text>
+  <text x="294" y="79" fill="#A1B1C6" font-size="13" class="mono" text-anchor="end">Export API</text>
+  <g class="decision">
+  <rect x="24" y="52" width="286" height="72" rx="10" fill="none" stroke="#D97757"/>
+  <rect x="39" y="89" width="256" height="26" rx="5" fill="#D97757" opacity=".09"/>
+  <text x="49" y="107" fill="#D97757" font-size="13" class="mono">Decision: empty export -&gt; []</text>
+  </g>
+  <rect x="24" y="135" width="286" height="72" rx="10" fill="#111B29" stroke="#26364B"/>
+  <circle cx="45" cy="157" r="8" fill="#10B981" opacity=".12"/>
+  <circle cx="45" cy="157" r="4" fill="#10B981"/>
+  <text x="62" y="162" fill="#EDF3FA" font-size="16" class="bold">Codex</text>
+  <text x="294" y="162" fill="#A1B1C6" font-size="13" class="mono" text-anchor="end">API Caller</text>
+  <g class="inject">
+  <rect x="24" y="135" width="286" height="72" rx="10" fill="none" stroke="#10B981"/>
+  <rect x="39" y="172" width="256" height="26" rx="5" fill="#10B981" opacity=".09"/>
+  <text x="49" y="190" fill="#10B981" font-size="13" class="mono">Hook Injected · +120 tok</text>
+  </g>
+  <rect x="24" y="218" width="286" height="72" rx="10" fill="#111B29" stroke="#26364B"/>
+  <circle cx="45" cy="240" r="8" fill="#38BDF8" opacity=".12"/>
+  <circle cx="45" cy="240" r="4" fill="#38BDF8"/>
+  <text x="62" y="245" fill="#EDF3FA" font-size="16" class="bold">Antigravity</text>
+  <text x="294" y="245" fill="#A1B1C6" font-size="13" class="mono" text-anchor="end">Analytics</text>
+  <rect x="39" y="255" width="256" height="26" rx="5" fill="#38BDF8" opacity=".09"/>
+  <text x="49" y="273" fill="#38BDF8" font-size="13" class="mono">Sync &amp; Query</text>
+  <rect x="24" y="301" width="286" height="72" rx="10" fill="#111B29" stroke="#26364B"/>
+  <circle cx="45" cy="323" r="8" fill="#CBD5E1" opacity=".12"/>
+  <circle cx="45" cy="323" r="4" fill="#CBD5E1"/>
+  <text x="62" y="328" fill="#EDF3FA" font-size="16" class="bold">OpenCode</text>
+  <text x="294" y="328" fill="#A1B1C6" font-size="13" class="mono" text-anchor="end">Login UI</text>
+  <rect x="39" y="338" width="256" height="26" rx="5" fill="#CBD5E1" opacity=".09"/>
+  <text x="49" y="356" fill="#A1B1C6" font-size="13" class="mono">Silent · unrelated</text>
+  <rect x="400" y="52" width="292" height="321" rx="10" fill="#0E1926" stroke="#375063"/>
+  <path d="M422 77 l11 -6 11 6 -11 6 Z M422 83 l11 6 11 -6 M422 89 l11 6 11 -6" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="458" y="90" fill="#EDF3FA" font-size="21" class="bold">Context Agent</text>
+  <path d="M420 110 H672 M420 255 H672" fill="none" stroke="#26364B" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M433 150 V168 m-4 -5 4 5 4 -5 M433 194 V212 m-4 -5 4 5 4 -5" fill="none" stroke="#587589" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="425" y="144" fill="#22D3EE" font-size="14" class="mono">01</text>
+  <text x="458" y="144" fill="#EDF3FA" font-size="16" class="bold">Read Local Transcripts</text>
+  <text x="425" y="188" fill="#F59E0B" font-size="14" class="mono">02</text>
+  <text x="458" y="188" fill="#EDF3FA" font-size="16" class="bold">Curate Markdown Docs</text>
+  <text x="425" y="232" fill="#22D3EE" font-size="14" class="mono">03</text>
+  <text x="458" y="232" fill="#EDF3FA" font-size="16" class="bold">Match Active Sessions</text>
+  <g class="update">
+  <rect x="420" y="271" width="252" height="35" rx="6" fill="#292319" stroke="#F59E0B"/>
+  <path d="M433 281 h8 l4 4 v11 h-12 Z M441 281 v5 h4" fill="none" stroke="#F59E0B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="456" y="293" fill="#F59E0B" font-size="14" class="mono">decisions.md</text>
+  <circle cx="654" cy="289" r="4" fill="#F59E0B"/>
+  </g>
+  <path d="M421 330 v-3 h6 l3 3 h7 v11 h-16 Z M421 331 h16 M541 326 h9 l4 4 v12 h-13 Z M550 326 v5 h4" fill="none" stroke="#A1B1C6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="446" y="340" fill="#A1B1C6" font-size="13" class="mono">topics/</text>
+  <text x="563" y="340" fill="#A1B1C6" font-size="13" class="mono">failures.md</text>
+  <path d="M692 227 H728 m-6 -5 6 5 -6 5" fill="none" stroke="#22D3EE" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="728" y="52" width="208" height="321" rx="10" fill="#111B29" stroke="#26364B"/>
+  <text x="745" y="82" fill="#A1B1C6" font-size="12" class="mono label">NEXT REQUEST</text>
+  <circle cx="753" cy="111" r="8" fill="#10B981" opacity=".12"/>
+  <circle cx="753" cy="111" r="4" fill="#10B981"/>
+  <text x="770" y="117" fill="#EDF3FA" font-size="18" class="bold">Codex</text>
+  <path d="M745 138 H919 M745 280 H919" fill="none" stroke="#304157" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="745" y="167" fill="#F59E0B" font-size="13" class="mono">From decisions.md</text>
+  <text x="745" y="198" fill="#EDF3FA" font-size="16">An empty export</text>
+  <text x="745" y="221" fill="#EDF3FA" font-size="16">returns an array.</text>
+  <g class="inject">
+  <rect x="744" y="234" width="176" height="32" rx="5" fill="#0C2524" stroke="#20604F"/>
+  <text x="756" y="255" fill="#10B981" font-size="15" class="mono">return []</text>
+  <text x="745" y="315" fill="#10B981" font-size="23" class="bold">1 of 3</text>
+  </g>
+  <text x="745" y="343" fill="#A1B1C6" font-size="14" class="mono">peers matched</text>
+  <g class="pulse" opacity="0">
+    <circle r="12" fill="#D97757" opacity=".16"/>
+    <circle r="6" fill="#D97757"/>
+    <circle r="2.7" fill="#FFF"/>
+    <animateMotion path="M310 88 C354 88 355 139 400 139" dur="9s" repeatCount="indefinite" calcMode="linear" keyTimes="0;.11;.13;.30;.32;1" keyPoints="0;0;0;1;1;1"/>
+    <animate attributeName="opacity" dur="9s" repeatCount="indefinite" keyTimes="0;.11;.13;.30;.32;1" values="0;0;1;1;0;0"/>
+  </g>
+  <g class="pulse" opacity="0">
+    <circle r="12" fill="#10B981" opacity=".16"/>
+    <circle r="6" fill="#10B981"/>
+    <circle r="2.7" fill="#FFF"/>
+    <animateMotion path="M400 227 C355 227 355 171 310 171" dur="9s" repeatCount="indefinite" calcMode="linear" keyTimes="0;.41;.43;.60;.62;1" keyPoints="0;0;0;1;1;1"/>
+    <animate attributeName="opacity" dur="9s" repeatCount="indefinite" keyTimes="0;.41;.43;.60;.62;1" values="0;0;1;1;0;0"/>
+  </g>
+  <path d="M24 392 H936" fill="none" stroke="#26364B" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="480" y="421" fill="#A1B1C6" font-size="14" class="mono" text-anchor="middle">Local-First · Zero Cloud · Stateless Short-Task Agent · Anti-Loop Fingerprinting</text>
+</svg>
