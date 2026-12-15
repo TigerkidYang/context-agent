@@ -15,13 +15,26 @@ const adapters = { claude, codex, antigravity, opencode };
 export const agents = Object.keys(adapters) as Agent[];
 export function sync(
   store: Store,
-  options: { agents?: Agent[]; limit?: number; full?: boolean; hosts?: ReturnType<typeof roots> } = {},
+  options: {
+    agents?: Agent[];
+    changed?: Set<string>;
+    limit?: number;
+    full?: boolean;
+    hosts?: ReturnType<typeof roots>;
+  } = {},
 ) {
   const hosts = options.hosts ?? roots();
   safeDir(store.dir, hosts);
   return Object.fromEntries(
     (options.agents ?? agents).map((agent) => {
-      const c = new Collector(store, agent, hosts[agent], options.limit ?? Infinity, !!options.full);
+      const c = new Collector(
+        store,
+        agent,
+        hosts[agent],
+        options.limit ?? Infinity,
+        !!options.full,
+        options.changed,
+      );
       store.transaction(() => {
         if (!existsSync(c.root)) c.stats.missing++;
         else adapters[agent](c);
@@ -34,7 +47,7 @@ export function sync(
   );
 }
 
-const checks: Record<Agent, Record<string, Record<string, string>>> = {
+export const checks: Record<Agent, Record<string, Record<string, string>>> = {
   claude: {},
   codex: {
     'state_5.sqlite': { threads: 'id,cwd' },

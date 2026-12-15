@@ -6,6 +6,9 @@ import { body, parse, redact, string, walk, type Row } from './io.js';
 function item(s: Session, b: Row): Input {
   const status = string(b.status);
   switch (b.type) {
+    case 'message':
+    case 'developerMessage':
+      return { ...index(), text: body(b.content ?? b.text) };
     case 'userMessage':
       return user(body(b.content));
     case 'agentMessage':

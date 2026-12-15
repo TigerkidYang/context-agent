@@ -23,9 +23,9 @@ export async function briefSession(
   const received = store
     .query(
       `SELECT body FROM injections WHERE project_id=? AND session_id=? AND created_ms<=?
-    AND state IN ('ready','claimed','echoed') ORDER BY created_ms DESC LIMIT 5`,
+    AND epoch=(SELECT epoch FROM sessions WHERE id=?) AND (state IN ('claimed','echoed') OR (state='ready' AND expires_ms>?)) ORDER BY created_ms DESC LIMIT 5`,
     )
-    .all(projectId, sessionId, asOfMs)
+    .all(projectId, sessionId, asOfMs, sessionId, asOfMs)
     .map((r) => clip(String(r.body), 550));
   const result = await runner.run(
     store,

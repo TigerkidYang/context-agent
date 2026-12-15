@@ -27,7 +27,7 @@ export class Store {
     for (const suffix of ['', '-wal', '-shm', '-journal']) rejectLink(path + suffix);
     this.db = new DatabaseSync(path, { readOnly });
     if (!readOnly) this.db.exec('PRAGMA journal_mode=WAL;' + schema);
-    this.seq = this.stats().seq;
+    this.seq = this.maxSeq();
   }
   close() {
     this.db.close();
@@ -43,7 +43,7 @@ export class Store {
   transaction<T>(fn: () => T) {
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.seq = this.stats().seq;
+      this.seq = this.maxSeq();
       const result = fn();
       this.db.exec('COMMIT');
       return result;
@@ -51,6 +51,25 @@ export class Store {
       this.db.exec('ROLLBACK');
       throw e;
     }
+  }
+  maxSeq() {
+    return Number(this.query('SELECT max(seq) seq FROM events').get()?.seq);
+  }
+  echo(session: string, text: string, checksum: string) {
+    const frames = [...text.matchAll(/\[CA id=([^\s\]]+) fp=([^\s\]]+)\]/g)];
+    const fingerprints = new Set([
+      checksum,
+      hashKey(text.replace(/\s+/g, ' ').trim()),
+      text.trim(),
+    ]);
+    for (const frame of frames) fingerprints.add(frame[2]);
+    for (const fp of text.match(/\b[a-f0-9]{64}\b/g) ?? []) fingerprints.add(fp);
+    let matched = frames.length > 0;
+    const update = this.query(
+      "UPDATE injections SET state='echoed' WHERE fingerprint=? AND session_id=?",
+    );
+    for (const fp of fingerprints) if (update.run(fp, session).changes) matched = true;
+    return matched;
   }
   stats() {
     return this.query(
@@ -60,11 +79,9 @@ export class Store {
     ).get() as Record<string, number>;
   }
   project(p: Project) {
-    this.query('INSERT INTO projects(id,kind,anchor_path) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING').run(
-      p.id,
-      p.kind,
-      p.anchorPath,
-    );
+    this.query(
+      'INSERT INTO projects(id,kind,anchor_path) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING',
+    ).run(p.id, p.kind, p.anchorPath);
     for (const w of p.worktrees)
       this.query(
         `INSERT INTO worktrees VALUES(?,?,?,?)
@@ -89,7 +106,11 @@ export class Store {
       s.epoch,
       s.lastEventAt,
       JSON.stringify(s.focus),
-      JSON.stringify({ ...extra, workspaceRoots: s.workspaceRoots, parentSessionId: s.parentSessionId }),
+      JSON.stringify({
+        ...extra,
+        workspaceRoots: s.workspaceRoots,
+        parentSessionId: s.parentSessionId,
+      }),
     );
   }
   cursor(id: string) {
@@ -121,13 +142,17 @@ export class Store {
       files,
     } = e;
     const hash = hashKey(turnId, kind, role, origin, visibility, text, meta, files);
-    const old = this.query('SELECT semantic_hash,refs_json,worktree_id FROM events WHERE id=?').get(id);
+    const old = this.query('SELECT semantic_hash,refs_json,worktree_id FROM events WHERE id=?').get(
+      id,
+    );
     const refs: SourceRef[] = old ? JSON.parse(String(old.refs_json)) : [];
     // A replay can revisit an earlier revision on the same append-only stream.
     const replay = e.refs.some(
       (ref) =>
         ref.locator.startsWith('jsonl:') &&
-        refs.some((r) => r.sourceId === ref.sourceId && r.locator === ref.locator && r.hash === ref.hash) &&
+        refs.some(
+          (r) => r.sourceId === ref.sourceId && r.locator === ref.locator && r.hash === ref.hash,
+        ) &&
         refs.some(
           (r) =>
             r.sourceId === ref.sourceId &&
@@ -141,7 +166,8 @@ export class Store {
     }
     const json = JSON.stringify(refs);
     if (old && (old.semantic_hash === hash || refsOnly || replay)) {
-      if (json !== old.refs_json) this.query('UPDATE events SET refs_json=? WHERE id=?').run(json, id);
+      if (json !== old.refs_json)
+        this.query('UPDATE events SET refs_json=? WHERE id=?').run(json, id);
       return 'deduplicated';
     }
     this.query(
@@ -170,11 +196,9 @@ export class Store {
       json,
     );
     if (old)
-      this.query('DELETE FROM file_touches WHERE worktree_id=? AND session_id=? AND event_id=?').run(
-        old.worktree_id,
-        sessionId,
-        id,
-      );
+      this.query(
+        'DELETE FROM file_touches WHERE worktree_id=? AND session_id=? AND event_id=?',
+      ).run(old.worktree_id, sessionId, id);
     if (worktreeId)
       for (const f of files)
         this.query('INSERT OR REPLACE INTO file_touches VALUES(?,?,?,?,?,?)').run(
@@ -185,13 +209,14 @@ export class Store {
           f.op,
           observedAt,
         );
-    this.query(
-      `UPDATE sessions SET last_event_ms=max(coalesce(last_event_ms,0),?),epoch=epoch+? WHERE id=?`,
-    ).run(
-      occurredAt ?? observedAt,
-      Number(!old && kind === 'boundary' && ['compact', 'clear'].includes(String(meta.boundary))),
-      sessionId,
-    );
+    if (origin !== 'injected')
+      this.query(
+        `UPDATE sessions SET last_event_ms=max(coalesce(last_event_ms,0),?),epoch=epoch+? WHERE id=?`,
+      ).run(
+        occurredAt ?? observedAt,
+        Number(!old && kind === 'boundary' && ['compact', 'clear'].includes(String(meta.boundary))),
+        sessionId,
+      );
     return old ? 'updated' : 'added';
   }
   events(filter: { project?: string; session?: string; after?: number } = {}): UnifiedEvent[] {

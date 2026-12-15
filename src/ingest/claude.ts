@@ -2,6 +2,18 @@ import { join, basename, sep } from 'node:path';
 import { boundary, index, reply, tool, user, type Collector, type Input } from './collector.js';
 import { body, string, walk } from './io.js';
 
+function hookText(row: Record<string, any>) {
+  const content =
+    row.attachment?.content ??
+    row.system?.hookAdditionalContext ??
+    row.hookAdditionalContext ??
+    row.message?.content;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content))
+    return content.map((part) => (typeof part === 'string' ? part : part?.text)).join('\n');
+  return JSON.stringify(row);
+}
+
 export function claude(c: Collector) {
   for (const path of walk(join(c.root, 'projects'), /\.jsonl$/, () => c.stats.errors++)) {
     if (c.stopped) break;
@@ -11,9 +23,7 @@ export function claude(c: Collector) {
       const msg = r.message,
         role = msg?.role ?? r.type;
       const injected =
-        ['hook_success', 'hook_additional_context'].includes(
-          r.attachment?.type ?? r.subtype ?? r.type,
-        ) ||
+        ['hook_success', 'hook_additional_context'].includes(r.attachment?.type ?? r.subtype ?? r.type) ||
         r.hookAdditionalContext != null ||
         r.system?.hookAdditionalContext != null;
       const compact = ['compact_boundary', 'compact', 'clear'].includes(r.subtype);
@@ -31,10 +41,10 @@ export function claude(c: Collector) {
           ref,
           r.timestamp,
           injected
-            ? index(true)
+            ? { ...index(true), text: hookText(r) }
             : compact
               ? boundary(r.subtype === 'clear' ? 'clear' : 'compact')
-              : index(),
+              : { ...index(), text: body(msg?.content) },
         );
         return;
       }

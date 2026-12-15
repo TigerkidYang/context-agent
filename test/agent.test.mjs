@@ -391,3 +391,18 @@ test('cold start sees a topic-only update before an overview exists', async (t) 
   assert.equal(contexts[0].recent.length, 1);
   assert.match(contexts[0].recent[0].intent[0], /断网/);
 });
+
+test('a new ready brief invalidates its predecessor atomically', async (t) => {
+  const { s } = fixture(t);
+  writeDoc(s.dir, project, 'OVERVIEW.md', 'initial');
+  const { runner } = scripted([save('first')], [save('second')]);
+  await briefSession(s, runner, scope(s));
+  await briefSession(s, runner, scope(s, 'B', 21));
+  assert.deepEqual(
+    s
+      .query('SELECT state FROM injections ORDER BY created_ms')
+      .all()
+      .map((r) => r.state),
+    ['invalidated', 'ready'],
+  );
+});

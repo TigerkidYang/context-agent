@@ -1,0 +1,201 @@
+import { chmodSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, linkSync } from 'node:fs';
+import { join } from 'node:path';
+import { safeDir, rejectLink, roots } from './platform/paths.js';
+import { Store } from './store/db.js';
+import { serve, type Activity } from './delivery/server.js';
+import { watcher } from './ingest/watcher.js';
+import { Collector } from './ingest/collector.js';
+import { digest } from './ingest/digest.js';
+import { Runner, human, readable, time } from './agent/runner.js';
+import { curateTurn } from './agent/curate.js';
+import { briefSession } from './agent/inject.js';
+import type { ModelProvider } from './agent/provider.js';
+import type { Agent, UnifiedEvent } from './model/types.js';
+
+function lock(dir: string) {
+  const run = join(dir, 'run');
+  rejectLink(run);
+  mkdirSync(run, { recursive: true, mode: 0o700 });
+  chmodSync(run, 0o700);
+  const file = join(run, 'daemon.pid');
+  rejectLink(file);
+  try {
+    const pid = Number(readFileSync(file, 'utf8'));
+    if (!Number.isSafeInteger(pid) || pid <= 0) throw Error('Invalid PID');
+    try {
+      process.kill(pid, 0);
+      throw Error('Already running');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+      unlinkSync(file);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  const tmp = file + '.' + process.pid;
+  writeFileSync(tmp, String(process.pid), { flag: 'wx', mode: 0o600 });
+  try {
+    linkSync(tmp, file);
+  } finally {
+    unlinkSync(tmp);
+  }
+  return () => unlinkSync(file);
+}
+
+const windowMs = 30 * 60_000;
+function scheduler(store: Store, runner: Runner, signal: AbortSignal) {
+  type Batch = { events: UnifiedEvent[]; fresh: Set<string>; due: number; first: number };
+  const pending = new Map<string, Batch>();
+  const active = new Map<string, number>();
+  const prompted = new Set<string>();
+  let running: Promise<void> | undefined;
+  let timer: NodeJS.Timeout | undefined;
+
+  async function processBatch(projectId: string, batch: Batch) {
+    const changed = new Map<string, string[]>();
+    const maxSeq = store.maxSeq();
+    const updated = new Set(batch.events.map((e) => e.id));
+    for (const session of new Set(batch.events.map((e) => e.sessionId))) {
+      const events = store.events({ project: projectId, session }).filter(readable);
+      const lookup = new Map(events.map((e) => [e.id, e]));
+      for (const turn of digest(events)) {
+        if (signal.aborted) return;
+        const rows = turn.eventIds.map((id) => lookup.get(id)!);
+        if (
+          !rows.some(human) ||
+          !rows.some((e) => updated.has(e.id) && (human(e) || turn.complete))
+        )
+          continue;
+        const { written } = await curateTurn(store, runner, rows, { maxSeq, signal });
+        if (written.length) changed.set(session, [...(changed.get(session) ?? []), ...written]);
+      }
+    }
+    const targets = store
+      .query(
+        `SELECT id FROM sessions WHERE project_id=? AND lane='main'
+      AND agent IN ('claude','codex') AND last_event_ms>=?`,
+      )
+      .all(projectId, Date.now() - windowMs);
+    for (const target of targets) {
+      if (signal.aborted) return;
+      const sessionId = String(target.id);
+      const paths = [...changed].filter(([id]) => id !== sessionId).flatMap(([, paths]) => paths);
+      if (!paths.length && (!batch.fresh.has(sessionId) || changed.has(sessionId))) continue;
+      await briefSession(
+        store,
+        runner,
+        { projectId, sessionId, asOfMs: Date.now(), maxSeq },
+        [...new Set(paths)],
+        signal,
+      );
+    }
+  }
+
+  // One global worker. Removing a batch before awaiting leaves a fresh slot for dirty work.
+  function schedule() {
+    if (running || signal.aborted || !pending.size) return;
+    clearTimeout(timer);
+    const [project, batch] = [...pending].sort((a, b) => a[1].due - b[1].due)[0];
+    timer = setTimeout(
+      () => {
+        pending.delete(project);
+        running = processBatch(project, batch)
+          .catch(() => console.error('Project task failed'))
+          .finally(() => {
+            running = undefined;
+            schedule();
+          });
+      },
+      Math.max(0, batch.due - Date.now()),
+    );
+  }
+  function enqueue(project: string, session: string, event?: UnifiedEvent) {
+    const now = Date.now();
+    const fresh = (active.get(session) ?? 0) < now - windowMs;
+    if (fresh) prompted.delete(session);
+    const firstPrompt = event && human(event) && !prompted.has(session);
+    if (firstPrompt) prompted.add(session);
+    active.set(session, now);
+    if (!fresh && !event) return;
+    const batch = pending.get(project) ?? {
+      events: [],
+      fresh: new Set<string>(),
+      due: 0,
+      first: now,
+    };
+    if (event) batch.events.push(event);
+    if (fresh || firstPrompt) batch.fresh.add(session);
+    batch.due = Math.min(now + 2000, batch.first + 5000);
+    pending.set(project, batch);
+    schedule();
+  }
+  return {
+    event(e: UnifiedEvent) {
+      if (e.projectId && readable(e) && time(e) >= Date.now() - windowMs)
+        enqueue(e.projectId, e.sessionId, e);
+    },
+    enqueue,
+    close() {
+      clearTimeout(timer);
+      return running;
+    },
+  };
+}
+
+export async function daemon(dir: string, agents: Agent[], poll: number, provider?: ModelProvider) {
+  dir = safeDir(dir);
+  const release = lock(dir);
+  let store: Store | undefined;
+  try {
+    const db = (store = new Store(dir));
+    const controller = new AbortController();
+    const queue = provider && scheduler(db, new Runner(provider), controller.signal);
+    function wake(req: Activity) {
+      if (controller.signal.aborted || !agents.includes(req.agent)) return;
+      try {
+        let row = db
+          .query("SELECT id,project_id FROM sessions WHERE agent=? AND native_id=? AND lane='main'")
+          .get(req.agent, req.sessionId);
+        if (!row?.project_id && req.cwd) {
+          const collector = new Collector(db, req.agent, roots()[req.agent], Infinity, false);
+          const s = collector.session(req.sessionId, req.cwd);
+          db.query("UPDATE sessions SET last_event_ms=?,activity='active' WHERE id=?").run(
+            Date.now(),
+            s.id,
+          );
+          row = { id: s.id, project_id: s.projectId };
+        }
+        if (row?.project_id) queue?.enqueue(String(row.project_id), String(row.id));
+      } catch {
+        console.error('Activity registration failed');
+      }
+    }
+    const scan = watcher(db, agents, (e) => queue?.event(e));
+    const stop = () => controller.abort();
+    const close = await serve(db, wake, stop, provider ? 'inference' : 'collect');
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+    function tick() {
+      try {
+        scan();
+      } catch {
+        console.error('Source poll failed');
+      }
+    }
+    const timer = setInterval(tick, poll);
+    console.log(JSON.stringify({ running: true, pid: process.pid }));
+    tick();
+    if (!controller.signal.aborted)
+      await new Promise<void>((resolve) =>
+        controller.signal.addEventListener('abort', () => resolve()),
+      );
+    clearInterval(timer);
+    await Promise.all([close(), queue?.close()]);
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    return { stopped: true };
+  } finally {
+    store?.close();
+    release();
+  }
+}

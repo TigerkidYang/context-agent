@@ -3,7 +3,13 @@ import { isAbsolute, join, posix } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { gitProbe } from '../platform/git.js';
 import { canonical, isAncestor, normalizePath } from '../platform/paths.js';
-import { hashKey, type Agent, type Session, type SourceRef, type FileTouch } from '../model/types.js';
+import {
+  hashKey,
+  type Agent,
+  type Session,
+  type SourceRef,
+  type FileTouch,
+} from '../model/types.js';
 import type { Draft, Store } from '../store/db.js';
 import { checksum, lines, parse, redact, snapshot, string, type Row } from './io.js';
 
@@ -31,7 +37,12 @@ export const index = (injected = false): Input => ({
 });
 export const boundary = (boundary: string): Input => ({ kind: 'boundary', meta: { boundary } });
 
-export function touch(s: Session, path: unknown, op: FileTouch['op'], reported = false): FileTouch[] {
+export function touch(
+  s: Session,
+  path: unknown,
+  op: FileTouch['op'],
+  reported = false,
+): FileTouch[] {
   if (!string(path)) return [];
   const root = (s as Located).root;
   let p = normalizePath(string(path));
@@ -99,6 +110,7 @@ export class Collector {
     public root: string,
     public limit: number,
     public full: boolean,
+    private changed?: Set<string>,
   ) {}
   get stopped() {
     return this.remaining <= 0;
@@ -175,19 +187,18 @@ export class Collector {
       ...input,
     };
     if (e.text) {
-      const fp = e.text.match(/\[CA id=\S+ fp=([^\]]+)\]/)?.[1];
-      if (
-        this.store
-          .query('SELECT 1 FROM injections WHERE session_id=? AND (fingerprint=? OR fingerprint=?)')
-          .get(s.id, fp ?? '', checksum(e.text))
-      )
-        Object.assign(e, index(true));
+      if (this.store.echo(s.id, e.text, checksum(e.text))) {
+        Object.assign(e, index(true), { files: [] });
+        refsOnly = false;
+      }
       e.text =
-        e.visibility === 'index' ? undefined : redact(e.text, e.kind === 'tool_result' ? 2048 : 16384);
+        e.visibility === 'index'
+          ? undefined
+          : redact(e.text, e.kind === 'tool_result' ? 2048 : 16384);
     }
     const result = this.store.event(e, refsOnly);
     this.stats[result]++;
-    if (result !== 'deduplicated') this.dirty.add(s.id);
+    if (result !== 'deduplicated' && e.origin !== 'injected') this.dirty.add(s.id);
   }
   flush() {
     for (const id of this.dirty) {
@@ -204,11 +215,19 @@ export class Collector {
         ),
       ].slice(0, 32);
       const intent = rows.find((r) => r.kind === 'user_input')?.text;
-      const focus = { intent: string(intent).slice(0, 512), topics: [], files, updatedAt: Date.now() };
-      this.store.query('UPDATE sessions SET focus_json=? WHERE id=?').run(JSON.stringify(focus), id);
+      const focus = {
+        intent: string(intent).slice(0, 512),
+        topics: [],
+        files,
+        updatedAt: Date.now(),
+      };
+      this.store
+        .query('UPDATE sessions SET focus_json=? WHERE id=?')
+        .run(JSON.stringify(focus), id);
     }
   }
   private source(path: string, run: (cursor: Row) => Row) {
+    if (this.changed && !this.changed.has(path)) return;
     const id = (this.sourceId = hashKey(this.agent, normalizePath(path)));
     const old = this.store.cursor(id);
     if (!existsSync(path)) {

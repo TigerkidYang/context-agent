@@ -1,0 +1,47 @@
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import { roots } from '../platform/paths.js';
+import type { Store } from '../store/db.js';
+import type { Agent, UnifiedEvent } from '../model/types.js';
+import { checks, sync } from './sync.js';
+import { walk } from './io.js';
+
+function stamp(path: string) {
+  const stat = statSync(path, { throwIfNoEntry: false });
+  return stat ? [stat.ino, stat.mtimeMs, stat.size].join(':') : '';
+}
+
+export function watcher(store: Store, agents: Agent[], notify: (event: UnifiedEvent) => void) {
+  const hosts = roots();
+  const signatures = new Map<Agent, Map<string, string>>();
+  return () => {
+    for (const agent of agents) {
+      const seen = signatures.get(agent) ?? new Map<string, string>();
+      const root = hosts[agent];
+      const next = new Map<string, string>();
+      const changed = new Set<string>();
+      for (const name of Object.keys(checks[agent])) {
+        const path = join(root, name);
+        const main = stamp(path);
+        if (main) next.set(path, main + '/' + stamp(path + '-wal'));
+      }
+      if (agent === 'claude' || agent === 'codex') {
+        const claude = agent === 'claude';
+        for (const path of walk(
+          join(root, claude ? 'projects' : 'sessions'),
+          claude ? /\.jsonl$/ : /^rollout-.*\.jsonl$/,
+        ))
+          next.set(path, stamp(path));
+      }
+      for (const [path, signature] of next) if (signature !== seen.get(path)) changed.add(path);
+      if (!changed.size) {
+        signatures.set(agent, next);
+        continue;
+      }
+      const after = store.maxSeq();
+      const stats = sync(store, { agents: [agent], hosts, changed })[agent];
+      for (const event of store.events({ after })) notify(event);
+      if (!stats.errors) signatures.set(agent, next);
+    }
+  };
+}

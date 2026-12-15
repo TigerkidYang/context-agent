@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { daemon } from './daemon.js';
+import { requestIpc } from './platform/ipc.js';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { join, resolve } from 'node:path';
 import { defaultDir } from './platform/paths.js';
 import { Store } from './store/db.js';
 import { agents, doctor, sync } from './ingest/sync.js';
@@ -16,6 +20,7 @@ async function main() {
     options: {
       'data-dir': { type: 'string', default: defaultDir },
       agent: { type: 'string', multiple: true },
+      'poll-ms': { type: 'string' },
       limit: { type: 'string' },
       full: { type: 'boolean' },
       project: { type: 'string' },
@@ -34,13 +39,52 @@ async function main() {
   const limit = Number(v.limit ?? (cmd === 'inspect' ? 20 : Number.MAX_SAFE_INTEGER));
   if (
     positionals.length !== 1 ||
-    !['doctor', 'ingest', 'inspect', 'replay'].includes(cmd) ||
+    !['start', 'stop', 'status', 'hooks-config', 'doctor', 'ingest', 'inspect', 'replay'].includes(cmd) ||
     !selected.every((a) => agents.includes(a)) ||
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
     !dir
   )
     throw Error('usage');
+  if (cmd === 'hooks-config') {
+    const agent = v.agent?.[0] ?? 'claude';
+    if (!['claude', 'codex'].includes(agent) || (selected.length > 1 && v.agent)) throw Error('usage');
+    const quote = (value: string) =>
+      process.platform === 'win32' ? '"' + value + '"' : "'" + value.replaceAll("'", "'\"'\"'") + "'";
+    const hook = fileURLToPath(new URL('./entry/hook.js', import.meta.url));
+    const command = [
+      quote(process.execPath),
+      quote(hook),
+      '--agent',
+      agent,
+      '--data-dir',
+      quote(resolve(dir)),
+    ].join(' ');
+    const rules = [{ hooks: [{ type: 'command', command }] }];
+    return { hooks: { SessionStart: rules, UserPromptSubmit: rules } };
+  }
+  if (cmd === 'status' || cmd === 'stop') {
+    const result = await requestIpc(resolve(dir), { op: cmd === 'status' ? 'ping' : 'stop' }, 2000);
+    if (!result) return { running: false, reachable: false };
+    if (cmd === 'status') return { running: true, ...result };
+    const pid = join(dir, 'run', 'daemon.pid');
+    for (let i = 0; i < 100 && existsSync(pid); i++) await delay(50);
+    return { stopped: !existsSync(pid) };
+  }
+  if (cmd === 'start') {
+    const poll = Number(v['poll-ms'] ?? 2000);
+    if (!Number.isSafeInteger(poll) || poll < 1 || poll > 2147483647) throw Error('usage');
+    let provider;
+    if (v.provider) {
+      if (v.provider !== 'mock') loadEnv();
+      try {
+        provider = createProvider(v.provider as Backend, { model: v.model, baseUrl: v['base-url'] });
+      } catch (error) {
+        if (!(error instanceof Error && error.message === 'Missing provider credential')) throw error;
+      }
+    }
+    return daemon(dir, v.agent ? selected : ['claude', 'codex'], poll, provider);
+  }
   if (cmd === 'replay') {
     if (!v.project) throw Error('usage');
     loadEnv();
@@ -99,7 +143,7 @@ try {
     e instanceof Error && safeMessages.includes(e.message)
       ? e.message
       : e instanceof Error && (e.message === 'usage' || e instanceof TypeError)
-        ? 'context-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
+        ? 'context-agent start|stop|status|hooks-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N]\ncontext-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
         : 'Operation failed. Check data directory, permissions and source availability.',
   );
   process.exitCode = 1;

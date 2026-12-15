@@ -120,15 +120,24 @@ function save(store: Store, s: Scope, content: string, source: string) {
   const fp = hashKey(content.replace(/\s+/g, ' ').trim());
   const id = hashKey(projectId, sessionId, fp);
   const body = '[CA id=' + id + ' fp=' + fp + ']\n' + detail + '\n[/CA]';
-  const result = store
-    .query(
-      `INSERT INTO injections
+  return store.transaction(() => {
+    const result = store
+      .query(
+        `INSERT INTO injections
     (id,project_id,session_id,epoch,state,fingerprint,fact_keys_json,body,created_ms,expires_ms)
     SELECT ?,project_id,id,epoch,'ready',?,?,?,?,? FROM sessions WHERE id=? AND project_id=?
-    ON CONFLICT(id) DO NOTHING`,
-    )
-    .run(id, fp, JSON.stringify([fp]), body, asOfMs, asOfMs + 3600000, sessionId, projectId);
-  if (result.changes) return { body, id };
+    ON CONFLICT(id) DO UPDATE SET state='ready', epoch=excluded.epoch, body=excluded.body,
+      created_ms=excluded.created_ms, expires_ms=excluded.expires_ms, claimed_ms=NULL
+      WHERE injections.epoch<>excluded.epoch OR injections.state IN ('expired','invalidated')
+      OR (injections.state='ready' AND injections.expires_ms<=excluded.created_ms)`,
+      )
+      .run(id, fp, JSON.stringify([fp]), body, asOfMs, asOfMs + 3600000, sessionId, projectId);
+    if (!result.changes) return;
+    store
+      .query("UPDATE injections SET state='invalidated' WHERE session_id=? AND state='ready' AND id<>?")
+      .run(sessionId, id);
+    return { body, id };
+  });
 }
 
 export class Runner {
