@@ -1,0 +1,393 @@
+import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Store } from '../dist/store/db.js';
+import { listDocs, readDoc, writeDoc } from '../dist/store/docs.js';
+import { curateTurn } from '../dist/agent/curate.js';
+import { Runner, clip } from '../dist/agent/runner.js';
+import { createProvider, Retryable } from '../dist/agent/provider.js';
+import { briefSession } from '../dist/agent/inject.js';
+import { replay } from '../dist/replay/offline.js';
+import { symlinkSync, linkSync, mkdirSync } from 'node:fs';
+const project = 'a'.repeat(64);
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'ca-test-'));
+  const s = new Store(join(dir, 'source'));
+  t.after(() => {
+    s.close();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  s.project({
+    id: project,
+    kind: 'git',
+    anchorPath: 'root',
+    worktrees: ['w', 'other'].map((id) => ({ id, rootPath: id, branch: null })),
+  });
+  for (const id of ['A', 'B', 'C', 'D'])
+    s.session({
+      id,
+      nativeId: id,
+      agent: 'codex',
+      projectId: project,
+      lane: 'main',
+      cwd: null,
+      workspaceRoots: [],
+      worktreeId: id === 'D' ? 'other' : 'w',
+      activity: 'unknown',
+      epoch: 0,
+      lastEventAt: null,
+      focus: {},
+    });
+  const emit = (sessionId, n, text, extra = {}) => {
+    const e = {
+      sessionId,
+      agent: 'codex',
+      projectId: project,
+      worktreeId: sessionId === 'D' ? 'other' : 'w',
+      id: 'e' + n,
+      turnId: 't' + n,
+      kind: 'user_input',
+      origin: 'human',
+      role: 'user',
+      visibility: 'digest',
+      text,
+      refs: [],
+      files: [],
+      meta: {},
+      occurredAt: n,
+      observedAt: n,
+      ...extra,
+    };
+    s.event(e);
+    return { ...e, seq: n, rev: 1 };
+  };
+  const doc = (name) => readDoc(s.dir, project, name + '.md');
+  return { s, dir, emit, doc };
+}
+
+const scope = (s, sessionId = 'B', asOfMs = 20, maxSeq = s.stats().seq) => ({
+  sessionId,
+  projectId: project,
+  asOfMs,
+  maxSeq,
+});
+const call = (name, args) => ({ name, args });
+function scripted(...steps) {
+  const requests = [];
+  const runner = new Runner({
+    async generate(req) {
+      requests.push(req);
+      const step = steps.shift() ?? [];
+      if (step instanceof Error) throw step;
+      return {
+        text: '',
+        model: 'stub',
+        toolCalls: step.map((c, i) => ({ ...c, id: requests.length + '-' + i })),
+        usage: { inputTokens: 20, outputTokens: 5 },
+        latencyMs: 2,
+      };
+    },
+  });
+  return { runner, requests };
+}
+const save = (content = '统一使用服务端校验', target_session_id = 'B') =>
+  call('save_brief', { target_session_id, content, source_ref: 'decisions.md' });
+test('free Markdown hierarchy, atomic replacement and unsafe path rejection', (t) => {
+  const { s, dir } = fixture(t);
+  const path = '主题/架构 v2/说明.md';
+  assert.deepEqual(listDocs(s.dir, project), []);
+  writeDoc(s.dir, project, path, 'previous');
+  writeDoc(s.dir, project, path, '更新');
+  assert.equal(readDoc(s.dir, project, path), '更新');
+  const [doc] = listDocs(s.dir, project);
+  assert.equal(doc.path, path);
+  assert.equal(doc.size, 6);
+  assert.ok(doc.mtimeMs > 0);
+  const root = join(s.dir, 'projects', project);
+  assert.deepEqual(readdirSync(join(root, '主题/架构 v2')), ['说明.md']);
+  const outside = join(dir, 'outside');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'file.md'), 'outside');
+  symlinkSync(outside, join(root, 'link'), 'junction');
+  linkSync(join(outside, 'file.md'), join(root, 'hard.md'));
+  for (const bad of [
+    'link/file.md',
+    'hard.md',
+    '../x.md',
+    'a/../../x.md',
+    '..\\x.md',
+    'a/.. /x.md',
+    '/x.md',
+    'C:/x.md',
+    'a.md:x.md',
+    'a.json',
+    'NUL.md',
+    './x.md',
+  ]) {
+    assert.throws(() => readDoc(s.dir, project, bad));
+    assert.throws(() => writeDoc(s.dir, project, bad, 'bad'));
+  }
+  assert.equal(listDocs(s.dir, project).length, 1);
+  assert.throws(() => listDocs(s.dir, '../'));
+  assert.equal(readFileSync(join(outside, 'file.md'), 'utf8'), 'outside');
+});
+test('history respects project, visibility, timestamp, sequence, literal query and path', async (t) => {
+  const { s, emit } = fixture(t);
+  emit('A', 1, 'needle ok');
+  emit('A', 2, 'needle hidden', { visibility: 'quarantine' });
+  emit('A', 3, 'needle hidden', { visibility: 'index' });
+  emit('A', 4, 'needle hidden', { origin: 'injected' });
+  emit('A', 5, 'needle hidden', { occurredAt: 100 });
+  emit('A', 6, 'path hit', { visibility: 'evidence', files: [{ path: 'src/needle.ts', op: 'write' }] });
+  const other = 'b'.repeat(64);
+  s.project({ id: other, kind: 'directory', anchorPath: 'foreign', worktrees: [] });
+  emit('A', 7, 'needle hidden', { projectId: other });
+  emit('A', 8, 'needle hidden', { occurredAt: 6 });
+  const { runner, requests } = scripted([
+    call('search_history', { query: 'needle' }),
+    call('read_session', { session_id: 'A' }),
+    call('search_history', { query: '%' }),
+  ]);
+  await runner.run(s, scope(s, 'B', 10, 7), 'curate', '', {});
+  const results = requests[1].messages.filter((x) => x.role === 'tool_result').map((x) => x.content);
+  for (const text of results.slice(0, 2)) {
+    assert.match(text, /needle ok/);
+    assert.match(text, /src\/needle.ts/);
+    assert.doesNotMatch(text, /hidden/);
+  }
+  assert.equal(results[2], '[]');
+});
+test('long intent and tool output preserve both ends, fresh window, budget counts parallel calls', async (t) => {
+  const { s, emit } = fixture(t);
+  const long = 'HEAD' + '文'.repeat(50000) + 'TAIL';
+  const turn = emit('A', 1, long + ' https://www.fluidfunctionalism.com/x.ts www.fluidfunctionalism.com');
+  writeDoc(s.dir, project, 'long.md', long);
+  const read = call('read_doc', { path: 'long.md' });
+  const { runner, requests } = scripted(
+    [read],
+    [
+      read,
+      save(),
+      call('write_doc', { path: '../bad.md', content: 'bad' }),
+      call('write_doc', { path: 'bad.md', content: 'bad' }),
+    ],
+  );
+  const { trace } = await curateTurn(s, runner, [turn]);
+  assert.equal(trace.length, 4);
+  assert.equal(requests.length, 2);
+  const context = JSON.parse(requests[0].messages[0].content);
+  assert.deepEqual(context.turn.actions, []);
+  for (const value of [context.turn.intent[0], requests[1].messages.at(-1).content, clip(long)]) {
+    assert.match(value, /HEAD[\s\S]+truncated \d+ chars[\s\S]+TAIL/);
+    assert.ok(value.length <= 4000);
+  }
+  assert.equal(readDoc(s.dir, project, 'bad.md'), undefined);
+  assert.equal(s.query('select count(*) n from injections').get().n, 0);
+  await curateTurn(s, runner, [turn]);
+  assert.equal(requests[2].messages.length, 1);
+  assert.deepEqual(runner.stats, {
+    calls: 3,
+    toolCalls: 4,
+    inputTokens: 60,
+    outputTokens: 15,
+    latencyMs: 6,
+    estimated: 0,
+    failures: 0,
+  });
+});
+
+test('brief permissions, length, target binding, idempotence and frame', async (t) => {
+  const { s, emit } = fixture(t);
+  emit('B', 1, 'implement');
+  writeDoc(s.dir, project, 'OVERVIEW.md', 'existing');
+  const { runner, requests } = scripted(
+    [
+      save('foreign', 'A'),
+      save('文'.repeat(501)),
+      call('write_doc', { path: 'OVERVIEW.md', content: 'bad' }),
+      save(),
+    ],
+    [save()],
+    [save()],
+  );
+  const blocked = await briefSession(s, runner, scope(s));
+  assert.equal(blocked.trace.length, 3);
+  assert.equal(blocked.action, 'silent');
+  assert.equal(readDoc(s.dir, project, 'OVERVIEW.md'), 'existing');
+  const sent = await briefSession(s, runner, scope(s));
+  const row = s.query('SELECT * FROM injections').get();
+  assert.equal(row.state, 'ready');
+  assert.equal(
+    row.body,
+    '[CA id=' + sent.id + ' fp=' + row.fingerprint + ']\n统一使用服务端校验\n来源：decisions.md\n[/CA]',
+  );
+  assert.equal((await briefSession(s, runner, scope(s))).action, 'silent');
+  assert.ok(JSON.parse(requests[2].messages[0].content).received.length);
+  assert.equal(s.query('SELECT count(*) n FROM injections').get().n, 1);
+});
+test('mock curates and reads topics, sends across agents without tags and stays silent on repeats or chatter', async (t) => {
+  const { s, emit, doc } = fixture(t),
+    runner = new Runner(createProvider());
+  assert.deepEqual((await curateTurn(s, runner, [emit('A', 1, '你好')])).written, []);
+  await curateTurn(s, runner, [emit('A', 2, '决定使用短期凭证')]);
+  const updated = await curateTurn(s, runner, [emit('A', 3, '登录必须使用双因素认证')]);
+  assert.deepEqual(updated.trace, ['read_doc', 'write_doc', 'write_doc']);
+  assert.match(doc('decisions'), /短期凭证[\s\S]+双因素认证/);
+  assert.match(doc('OVERVIEW'), /decisions.md/);
+  s.query("UPDATE sessions SET agent='claude' WHERE id='B'").run();
+  emit('B', 4, '实现账户身份校验页面');
+  const sent = await briefSession(s, runner, scope(s));
+  assert.equal(sent.action, 'send');
+  assert.match(sent.body, /双因素认证/);
+  assert.equal((await briefSession(s, runner, scope(s))).action, 'silent');
+  emit('C', 5, '今天天气怎样');
+  assert.equal((await briefSession(s, runner, scope(s, 'C'))).action, 'silent');
+});
+test('replay orders interleaved turns, excludes future replies and claims only cross-session deliveries', async (t) => {
+  const { s, dir, emit } = fixture(t);
+  emit('B', 1, '实现账户身份校验页面');
+  emit('A', 2, '必须使用双因素认证');
+  emit('A', 20, 'SECRET_PAST', {
+    occurredAt: 2,
+    kind: 'tool_result',
+    role: 'tool',
+    origin: 'tool',
+    visibility: 'evidence',
+  });
+  emit('B', 5, 'SECRET_FUTURE', {
+    kind: 'assistant_reply',
+    origin: 'model',
+    role: 'assistant',
+    turnId: 't4',
+    occurredAt: 4,
+  });
+  emit('A', 3, '继续');
+  emit('B', 4, '进行下一步', { occurredAt: 3 });
+  emit('B', 6, '完成');
+  const mock = createProvider(),
+    seen = [];
+  const provider = {
+    async generate(req) {
+      const ctx = JSON.parse(req.messages[0].content);
+      if (!ctx.turn) {
+        seen.push(req);
+        if (req.messages.length === 1)
+          return {
+            text: '',
+            model: 'local',
+            latencyMs: 1,
+            toolCalls: [
+              { id: 's', name: 'search_history', args: { query: 'SECRET' } },
+              { id: 'r', name: 'read_session', args: { session_id: 'B' } },
+            ],
+          };
+        return {
+          text: '',
+          model: 'local',
+          latencyMs: 1,
+          toolCalls: [{ id: 'b', ...save('验证身份时需第二项凭据') }],
+        };
+      }
+      return mock.generate(req);
+    },
+  };
+  const out = join(dir, 'result'),
+    opts = { project, dataDir: s.dir, out, provider };
+  const before = s.stats();
+  const result = await replay(opts);
+  assert.deepEqual([result.sessions, result.turns, result.sent, result.silent], [2, 5, 1, 4]);
+  assert.equal(seen.length, 2);
+  assert.match(JSON.stringify(seen), /进行下一步/);
+  assert.match(JSON.stringify(seen), /SECRET_PAST/);
+  assert.match(JSON.parse(seen[0].messages[0].content).changed[0].excerpt, /双因素认证/);
+  assert.doesNotMatch(JSON.stringify(seen), /SECRET_FUTURE/);
+  const report = readFileSync(join(out, 'replay-report.md'), 'utf8');
+  assert.match(report, /80.0%/);
+  assert.match(
+    report,
+    /4 · send[\s\S]+search_history → read_session → save_brief[\s\S]+验证身份时需第二项凭据[\s\S]+来源：decisions.md/,
+  );
+  assert.match(report, /OVERVIEW.md/);
+  assert.match(report, /工具调用 5/);
+  const shadow = new Store(out, true);
+  try {
+    assert.equal(shadow.query('SELECT state FROM injections').get().state, 'claimed');
+  } finally {
+    shadow.close();
+  }
+  assert.deepEqual(before, s.stats());
+  assert.deepEqual(listDocs(s.dir, project), []);
+  await assert.rejects(replay(opts));
+  await assert.rejects(replay({ ...opts, out: join(s.dir, 'nested') }));
+  const cli = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL('../dist/cli.js', import.meta.url)),
+        'replay',
+        '--project',
+        project,
+        '--provider',
+        'mock',
+        '--data-dir',
+        s.dir,
+        '--out',
+        join(dir, 'cli'),
+        '--max-turns',
+        '2',
+      ],
+      { encoding: 'utf8' },
+    ),
+  );
+  assert.equal(cli.turns, 2);
+  assert.ok(existsSync(cli.report));
+});
+test('temporary provider failure retries once', async (t) => {
+  const { s, emit } = fixture(t);
+  const { runner } = scripted(new Retryable(0), new Retryable(0));
+  await curateTurn(s, runner, [emit('A', 1, 'hello')]);
+  assert.equal(runner.stats.calls, 2);
+  assert.equal(runner.stats.failures, 1);
+});
+test('cold start sees a topic-only update before an overview exists', async (t) => {
+  const { s, dir, emit } = fixture(t);
+  emit('A', 1, '决定离线模式仅使用本地缓存');
+  emit('B', 2, '处理断网后的启动逻辑');
+  const contexts = [];
+  const result = await replay({
+    project,
+    dataDir: s.dir,
+    out: join(dir, 'cold'),
+    provider: {
+      async generate(req) {
+        const context = JSON.parse(req.messages[0].content);
+        const calls = [];
+        if (!context.turn) {
+          contexts.push(context);
+          calls.push(
+            call('save_brief', {
+              target_session_id: 'B',
+              content: '断网时只读本地缓存。',
+              source_ref: '网络/策略.md',
+            }),
+          );
+        } else if (context.turn.sessionId === 'A' && req.messages.length === 1) {
+          calls.push(call('write_doc', { path: '网络/策略.md', content: '离线模式仅使用本地缓存' }));
+        }
+        return { text: '', model: 'stub', latencyMs: 1, toolCalls: calls.map((c) => ({ ...c, id: 'x' })) };
+      },
+    },
+  });
+  assert.equal(result.sent, 1);
+  assert.equal(contexts.length, 1);
+  assert.equal(contexts[0].overview, '');
+  assert.deepEqual(contexts[0].docs, ['网络/策略.md']);
+  assert.equal(contexts[0].changed[0].excerpt, '离线模式仅使用本地缓存');
+  assert.equal(contexts[0].recent.length, 1);
+  assert.match(contexts[0].recent[0].intent[0], /断网/);
+});

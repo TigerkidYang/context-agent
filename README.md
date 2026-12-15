@@ -69,6 +69,7 @@ The design notes and research reports are in Chinese.
 - [Concept](docs/concept.md) · [Decisions](docs/decisions.md) · [Open questions](docs/open-questions.md)
 - [Unified data model](docs/design/unified-data-model.md) · [Architecture and workflows](docs/design/context-agent-architecture.md)
 - [Cross-agent comparison](docs/research/comparison.md) · [Claude Code](docs/research/claude-code.md) · [Codex](docs/research/codex.md) · [Antigravity](docs/research/antigravity.md) · [OpenCode](docs/research/opencode.md)
+- [Model providers & subscription auth](docs/research/model-providers.md)
 
 ## License
 

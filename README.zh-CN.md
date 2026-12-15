@@ -67,6 +67,7 @@ node dist/cli.js inspect
 - [项目概念](docs/concept.md) · [设计决策](docs/decisions.md) · [待决问题](docs/open-questions.md)
 - [统一数据模型](docs/design/unified-data-model.md) · [系统架构与工作流](docs/design/context-agent-architecture.md)
 - [四家横向对比](docs/research/comparison.md) · [Claude Code](docs/research/claude-code.md) · [Codex](docs/research/codex.md) · [Antigravity](docs/research/antigravity.md) · [OpenCode](docs/research/opencode.md)
+- [多后端模型与订阅额度接入调研](docs/research/model-providers.md)
 
 ## 许可证
 

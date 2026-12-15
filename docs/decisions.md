@@ -40,9 +40,13 @@
 
 ---
 
-## D5. Context Agent 模型接入与核心架构基线（v1 设计定稿）
-- **模型接入**：数据全程 Local-first（无云端同步、无向量库），但 Context Agent 的推理模型**支持用户自由配置标准 OpenAI / Anthropic 兼容 API（含本地 Ollama 等兼容端点）**，不锁死纯本地小模型权重。
-- **数据与文档分层**：SQLite（7 张核心表，负责游标、统一事件、文件触达、轻量知识索引与注入防回环账本）+ 项目独立 Markdown 文档（5 类清晰文档，不污染目标仓库 Git）。
+## D5. Context Agent 模型接入与核心架构基线（已定）
+- **模型接入（三协议 + 多订阅/额度通道，详见 [model-providers.md](research/model-providers.md)）**：
+  - 数据全程 Local-first（无云端同步、无向量库），底层仅维护 **3 种标准 HTTP 协议**（`OpenAI Chat Completions`、`OpenAI Responses`、`Anthropic Messages`）覆盖绝大多数后端。
+  - **P0 首期入口**：① **Sign in with ChatGPT (SIWC)**（官方开源本机 OAuth PKCE）；② **本地模型**（Ollama / LM Studio / llama.cpp / vLLM）；③ **自有 API Key / 兼容地址**（OpenAI、Claude 及 Max/Ultra/Team 月度抵扣、Gemini 及 AI Pro 抵扣/免费层、OpenRouter、OpenCode Zen/Go、国内各家标准开放平台、企业网关）。
+  - **P1 扩展**：官方 `codex exec` / `app-server`、GitHub Copilot 官方 SDK、OpenRouter PKCE、云厂商身份（Bedrock / Vertex / Azure Entra）。
+  - **红线规避**：明确不做搬运他人 `auth.json`、Claude/Antigravity OAuth 转 API、受限 Coding Plan 后台自动化调用。
+- **数据与文档分层**：SQLite（7 组/8 张核心表，负责游标、统一事件、文件触达、轻量知识索引与注入防回环账本）+ 项目独立 Markdown 文档（5 类清晰文档，不污染目标仓库 Git）。
 - **自身上下文管理**：采用**无状态短任务唤醒**（每次从空窗口启动）+ 固定 Token 硬预算（轻判断 ≤4K / 整理 ≤12K）+ 受控只读按需取证，杜绝自身 Context Window 随项目周期膨胀或摘要腐化。
 - **详细设计**：见 [统一数据模型](design/unified-data-model.md) 与 [系统架构与工作流](design/context-agent-architecture.md)。
 

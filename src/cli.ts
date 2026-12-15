@@ -7,8 +7,10 @@ import { Store } from './store/db.js';
 import { agents, doctor, sync } from './ingest/sync.js';
 import { digest } from './ingest/digest.js';
 import type { Agent } from './model/types.js';
+import { createProvider, loadEnv, type Backend } from './agent/provider.js';
+import { replay } from './replay/offline.js';
 
-function main() {
+async function main() {
   const { positionals, values: v } = parseArgs({
     allowPositionals: true,
     options: {
@@ -19,6 +21,11 @@ function main() {
       project: { type: 'string' },
       session: { type: 'string' },
       turns: { type: 'boolean' },
+      out: { type: 'string' },
+      provider: { type: 'string' },
+      model: { type: 'string' },
+      'base-url': { type: 'string' },
+      'max-turns': { type: 'string' },
     },
   });
   const [cmd] = positionals,
@@ -27,13 +34,28 @@ function main() {
   const limit = Number(v.limit ?? (cmd === 'inspect' ? 20 : Number.MAX_SAFE_INTEGER));
   if (
     positionals.length !== 1 ||
-    !['doctor', 'ingest', 'inspect'].includes(cmd) ||
+    !['doctor', 'ingest', 'inspect', 'replay'].includes(cmd) ||
     !selected.every((a) => agents.includes(a)) ||
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
     !dir
   )
     throw Error('usage');
+  if (cmd === 'replay') {
+    if (!v.project) throw Error('usage');
+    loadEnv();
+    const result = await replay({
+      project: v.project,
+      dataDir: dir,
+      out: v.out,
+      maxTurns: v['max-turns'] === undefined ? undefined : Number(v['max-turns']),
+      provider: createProvider(v.provider as Backend | undefined, {
+        model: v.model,
+        baseUrl: v['base-url'],
+      }),
+    });
+    return { ...result, report: join(result.out, 'replay-report.md') };
+  }
   if (cmd === 'doctor') return doctor(dir);
   if (cmd === 'inspect' && !existsSync(join(dir, 'state.sqlite'))) return { projects: [], sessions: [] };
   const store = new Store(dir, cmd === 'inspect');
@@ -64,12 +86,21 @@ function main() {
   }
 }
 try {
-  console.log(JSON.stringify(main(), null, 2));
+  console.log(JSON.stringify(await main(), null, 2));
 } catch (e) {
+  const safeMessages = [
+    'Replay needs an empty, separate output directory',
+    'Unknown project',
+    'Missing provider credential',
+    'Unknown provider',
+    'Invalid endpoint',
+  ];
   console.error(
-    e instanceof Error && (e.message === 'usage' || e instanceof TypeError)
-      ? 'context-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]'
-      : 'Operation failed. Check data directory, permissions and source availability.',
+    e instanceof Error && safeMessages.includes(e.message)
+      ? e.message
+      : e instanceof Error && (e.message === 'usage' || e instanceof TypeError)
+        ? 'context-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
+        : 'Operation failed. Check data directory, permissions and source availability.',
   );
   process.exitCode = 1;
 }

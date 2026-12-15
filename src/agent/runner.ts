@@ -1,0 +1,265 @@
+import { setTimeout as wait } from 'node:timers/promises';
+import { hashKey, type UnifiedEvent } from '../model/types.js';
+import { digest } from '../ingest/digest.js';
+import { redact } from '../ingest/io.js';
+import { listDocs, readDoc, writeDoc } from '../store/docs.js';
+import type { Store } from '../store/db.js';
+import {
+  object,
+  valid,
+  Retryable,
+  type Message,
+  type ModelProvider,
+  type Tool,
+  type ToolCall,
+} from './provider.js';
+
+export interface Scope {
+  projectId: string;
+  sessionId: string;
+  asOfMs: number;
+  maxSeq: number;
+}
+
+export function clip(value: string, max = 4000) {
+  if (value.length <= max) return value;
+  const keep = max - 40;
+  let left = Math.floor(keep * 0.6),
+    right = value.length - (keep - left);
+  if (/[\ud800-\udbff]/.test(value[left - 1])) left--;
+  if (/[\udc00-\udfff]/.test(value[right])) right++;
+  return value.slice(0, left) + '\n...[truncated ' + (right - left) + ' chars]...\n' + value.slice(right);
+}
+
+export const readable = (e: UnifiedEvent) =>
+  e.origin !== 'injected' && ['digest', 'evidence'].includes(e.visibility);
+export const human = (e: UnifiedEvent) => e.kind === 'user_input' && e.origin === 'human';
+export const time = (e: UnifiedEvent) => e.occurredAt ?? e.observedAt;
+
+export function views(events: UnifiedEvent[]) {
+  const lookup = new Map(events.map((e) => [e.id, e]));
+  return digest(events.filter(readable)).map((t) => {
+    const batch = t.eventIds.map((id) => lookup.get(id)!);
+    const first = batch.find(human) ?? batch[0];
+    // digest's 512-character preview drops the tail. Recover only verified human inputs.
+    const intent = batch
+      .filter((e) => human(e) && e.text?.trim())
+      .map((e) => '[' + e.id + '] ' + clip(e.text!.trim(), 3000));
+    const compact = (parts: string[]) => (parts.length ? [clip(parts.join('\n'), 1600)] : []);
+    return {
+      ...t,
+      agent: first.agent,
+      occurredAt: time(first),
+      intent: intent.length > 1 ? [clip(intent.join('\n'), 3200)] : intent,
+      actions: compact(t.actions),
+      outcomes: compact(t.outcomes),
+      eventIds: t.eventIds.slice(-8),
+    };
+  });
+}
+
+export function recentTurns(store: Store, scope: Scope, session = scope.sessionId, n = 3) {
+  if (!session) throw Error();
+  return views(
+    store
+      .events({ project: scope.projectId, session })
+      .filter((e) => e.seq <= scope.maxSeq && time(e) <= scope.asOfMs),
+  ).slice(-n);
+}
+
+const str = { type: 'string' } as const,
+  integer = { type: 'integer' } as const;
+const definitions: Tool[] = [
+  { name: 'read_doc', description: '读取项目 Markdown 文档', parameters: object({ path: str }) },
+  {
+    name: 'write_doc',
+    description: '原子替换全文，先读已有内容，不要覆盖被截断的文档',
+    parameters: object({ path: str, content: str }),
+  },
+  {
+    name: 'search_history',
+    description: '搜索项目历史关键词或文件路径',
+    parameters: { ...object({ query: str, limit: integer }), required: ['query'] },
+  },
+  {
+    name: 'read_session',
+    description: '读取项目会话最近几轮',
+    parameters: { ...object({ session_id: str, last_n_turns: integer }), required: ['session_id'] },
+  },
+  {
+    name: 'save_brief',
+    description: '为当前目标会话保存一次简报，出处填文档路径或会话/事件编号',
+    parameters: object({ target_session_id: str, content: str, source_ref: str }),
+  },
+];
+const count = (value: unknown, fallback: number) => Math.min(10, Math.max(1, Number(value ?? fallback)));
+
+function search(store: Store, s: Scope, query: string, limit: number) {
+  const rows = store
+    .query(
+      `SELECT id,session_id, coalesce(occurred_ms,observed_ms) AS at,text,
+    json_extract(meta_json,'$.files') AS files FROM events
+    WHERE project_id=? AND seq<=? AND coalesce(occurred_ms,observed_ms)<=?
+    AND visibility IN ('digest','evidence') AND origin!='injected'
+    AND (instr(lower(text),lower(?)) OR EXISTS (SELECT 1 FROM json_each(meta_json,'$.files') f
+      WHERE instr(lower(json_extract(f.value,'$.path')),lower(?))))
+    ORDER BY at DESC,seq DESC LIMIT ?`,
+    )
+    .all(s.projectId, s.maxSeq, s.asOfMs, query, query, limit);
+  return rows.map(({ text, files, ...row }) => {
+    const body = String(text ?? ''),
+      start = Math.max(0, body.toLowerCase().indexOf(query.toLowerCase()) - 160);
+    return { ...row, text: body.slice(start, start + 500), files: JSON.parse(String(files)) };
+  });
+}
+
+function save(store: Store, s: Scope, content: string, source: string) {
+  const { sessionId, projectId, asOfMs } = s;
+  const detail = content + '\n来源：' + source;
+  if ([...detail].length > 500 || /\[\/?CA\b/i.test(detail)) throw Error();
+  const fp = hashKey(content.replace(/\s+/g, ' ').trim());
+  const id = hashKey(projectId, sessionId, fp);
+  const body = '[CA id=' + id + ' fp=' + fp + ']\n' + detail + '\n[/CA]';
+  const result = store
+    .query(
+      `INSERT INTO injections
+    (id,project_id,session_id,epoch,state,fingerprint,fact_keys_json,body,created_ms,expires_ms)
+    SELECT ?,project_id,id,epoch,'ready',?,?,?,?,? FROM sessions WHERE id=? AND project_id=?
+    ON CONFLICT(id) DO NOTHING`,
+    )
+    .run(id, fp, JSON.stringify([fp]), body, asOfMs, asOfMs + 3600000, sessionId, projectId);
+  if (result.changes) return { body, id };
+}
+
+export class Runner {
+  readonly stats = {
+    calls: 0,
+    toolCalls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    latencyMs: 0,
+    estimated: 0,
+    failures: 0,
+  };
+  constructor(private provider: ModelProvider) {}
+  async run(
+    store: Store,
+    s: Scope,
+    task: 'curate' | 'brief',
+    system: string,
+    context: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) {
+    const brief = task === 'brief',
+      budget = brief ? 3 : 4;
+    const tools = definitions.filter((t) => t.name !== (brief ? 'write_doc' : 'save_brief'));
+    const trace: string[] = [],
+      written: string[] = [];
+    let saved: ReturnType<typeof save>;
+    const overview = readDoc(store.dir, s.projectId, 'OVERVIEW.md') ?? '';
+    if (brief && !overview && !(Array.isArray(context.changed) && context.changed.length))
+      return { trace, written, saved };
+    const paths = listDocs(store.dir, s.projectId).map((d) => d.path);
+    const docs = paths.join('\n').length > 2400 ? clip(paths.join('\n'), 2400).split('\n') : paths;
+    const messages: Message[] = [
+      {
+        role: 'user',
+        content: JSON.stringify({ ...context, overview: clip(overview), docs }, (_, value) =>
+          typeof value === 'string' ? redact(value, Infinity) : value,
+        ),
+      },
+    ];
+
+    function execute({ name, args }: ToolCall) {
+      const tool = tools.find((t) => t.name === name);
+      if (
+        !tool ||
+        !valid(tool.parameters, args) ||
+        Object.values(args).some((x) => typeof x === 'string' && !x.trim())
+      )
+        throw Error();
+      const path = String(args.path);
+      switch (name) {
+        case 'read_doc':
+          return redact(readDoc(store.dir, s.projectId, path) ?? 'Document not found', Infinity);
+        case 'write_doc': {
+          const content = redact(String(args.content), Infinity);
+          if (content.includes('...[truncated ')) throw Error();
+          if (content !== readDoc(store.dir, s.projectId, path)) {
+            writeDoc(store.dir, s.projectId, path, content);
+            written.push(path);
+          }
+          return 'ok';
+        }
+        case 'search_history':
+          return JSON.stringify(search(store, s, String(args.query), count(args.limit, 5)));
+        case 'read_session':
+          return JSON.stringify(recentTurns(store, s, String(args.session_id), count(args.last_n_turns, 3)));
+        case 'save_brief':
+          if (args.target_session_id !== s.sessionId) throw Error();
+          saved = save(
+            store,
+            s,
+            redact(String(args.content).trim(), Infinity),
+            redact(String(args.source_ref).trim(), Infinity),
+          );
+          return saved ? 'saved' : 'duplicate';
+        default:
+          throw Error();
+      }
+    }
+    const deadline = Date.now() + 90000;
+    let retried = false;
+    while (trace.length < budget && !saved) {
+      const req = {
+        system: system + '\n剩余工具调用次数：' + (budget - trace.length),
+        messages: [...messages],
+        tools,
+        maxOutputTokens: brief ? 2048 : 6144,
+        timeoutMs: Math.max(1, deadline - Date.now()),
+        signal,
+      };
+      const size = Buffer.byteLength(JSON.stringify(req));
+      if (size > 128000 || Date.now() >= deadline || signal?.aborted) {
+        this.stats.failures++;
+        break;
+      }
+      this.stats.calls++;
+      const start = performance.now();
+      let reply;
+      try {
+        reply = await this.provider.generate(req);
+      } catch (error) {
+        this.stats.latencyMs += performance.now() - start;
+        if (error instanceof Retryable && !retried && Date.now() + error.delay < deadline) {
+          retried = true;
+          await wait(error.delay, undefined, { signal }).catch(() => {});
+          continue;
+        }
+        this.stats.failures++;
+        break;
+      }
+      const { usage, text, toolCalls, reasoning } = reply;
+      this.stats.latencyMs += reply.latencyMs;
+      this.stats.inputTokens += usage?.inputTokens ?? size;
+      this.stats.outputTokens += usage?.outputTokens ?? Buffer.byteLength(JSON.stringify(reply));
+      if (!usage) this.stats.estimated++;
+      if (signal?.aborted || Date.now() >= deadline || !toolCalls.length) break;
+      messages.push({ role: 'assistant', content: clip(text), toolCalls, reasoning });
+      for (const call of toolCalls) {
+        this.stats.toolCalls++;
+        let content;
+        try {
+          content = clip(execute(call));
+          trace.push(call.name + (content === 'duplicate' ? ' (duplicate)' : ''));
+        } catch {
+          trace.push((tools.some((t) => t.name === call.name) ? call.name : 'denied') + ' (error)');
+          content = 'Tool rejected. Check permissions, arguments, path or length.';
+        }
+        messages.push({ role: 'tool_result', id: call.id, content });
+        if (trace.length >= budget || saved) break;
+      }
+    }
+    return { trace, written, saved };
+  }
+}

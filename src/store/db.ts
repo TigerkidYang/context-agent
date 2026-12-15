@@ -127,9 +127,7 @@ export class Store {
     const replay = e.refs.some(
       (ref) =>
         ref.locator.startsWith('jsonl:') &&
-        refs.some(
-          (r) => r.sourceId === ref.sourceId && r.locator === ref.locator && r.hash === ref.hash,
-        ) &&
+        refs.some((r) => r.sourceId === ref.sourceId && r.locator === ref.locator && r.hash === ref.hash) &&
         refs.some(
           (r) =>
             r.sourceId === ref.sourceId &&
@@ -197,32 +195,40 @@ export class Store {
     return old ? 'updated' : 'added';
   }
   events(filter: { project?: string; session?: string; after?: number } = {}): UnifiedEvent[] {
-    const where = ['e.seq>?'],
-      params: SQLInputValue[] = [filter.after ?? 0];
-    if (filter.session) {
-      where.push('e.session_id=?');
-      params.push(filter.session);
-    }
-    if (filter.project) {
-      where.push('e.project_id=?');
-      params.push(filter.project);
-    }
-    return this.query(
+    return readEvents(this.db, filter);
+  }
+}
+
+export function readEvents(
+  db: DatabaseSync,
+  filter: { project?: string; session?: string; after?: number },
+): UnifiedEvent[] {
+  const where = ['e.seq>?'],
+    params: SQLInputValue[] = [filter.after ?? 0];
+  if (filter.session) {
+    where.push('e.session_id=?');
+    params.push(filter.session);
+  }
+  if (filter.project) {
+    where.push('e.project_id=?');
+    params.push(filter.project);
+  }
+  return db
+    .prepare(
       `SELECT e.id,seq,rev,session_id sessionId,s.agent,e.project_id projectId,
       e.worktree_id worktreeId,turn_id turnId,kind,role,origin,visibility,occurred_ms occurredAt,
       observed_ms observedAt,text,e.meta_json,refs_json FROM events e JOIN sessions s ON s.id=e.session_id
       WHERE ${where.join(' AND ')} ORDER BY e.seq`,
     )
-      .all(...params)
-      .map(({ meta_json, refs_json, text, ...row }) => {
-        const { files, ...meta } = JSON.parse(String(meta_json));
-        return {
-          ...row,
-          text: text ?? undefined,
-          files,
-          meta,
-          refs: JSON.parse(String(refs_json)),
-        } as UnifiedEvent;
-      });
-  }
+    .all(...params)
+    .map(({ meta_json, refs_json, text, ...row }) => {
+      const { files, ...meta } = JSON.parse(String(meta_json));
+      return {
+        ...row,
+        text: text ?? undefined,
+        files,
+        meta,
+        refs: JSON.parse(String(refs_json)),
+      } as UnifiedEvent;
+    });
 }
