@@ -69,3 +69,10 @@
 - **显式项目白名单（Opt-in）**：通过 `<dataDir>/config.json`（配合 `project add / list / remove` CLI）明确配置纳入管理的项目路径（支持多目录/worktree）与参与的 Agent 列表；**未配置的项目或未勾选的 Agent 彻底不可见**（不采集、不入库、不烧模型、不注入），保障隐私与额度安全。
 - **冷启动零盲飞**：项目存在 `OVERVIEW.md` 时，后台维护一份项目级冷启动基线；新会话首次触发 `SessionStart` / `PreInvocation` 且 `cwd` 命中已配置项目时，直接 0 等待领取并记防重，无需等到第 2 轮。
 - **`OVERVIEW.md` 无损防膨胀**：不粗暴截断，当 `OVERVIEW.md` 超过约 5,000 字符时，引导 Context Agent 将历史/模块长细节下沉至专题文档，在 `OVERVIEW.md` 中完整保留生效中的核心目标、硬约束与专题索引，确保不牺牲效果。
+
+---
+
+## D8. 多基准评估驱动的核心交付与记忆纯度基线（已定）
+- **可信中立的注入信封（防 Prompt Injection 误判）**：统一使用 `<context-agent-note id="..." fp="..." source="local-project-memory">` 信封（同时保持旧 `[CA ...]` 回声检测兼容），在头部明确说明来自 Context Agent 外部记忆库而非仓库文件、且新版本覆盖旧版本；严禁将内部记忆文件名（`decisions.md` / `OVERVIEW.md` / `index.md`）当作仓库文件引用或暴露给目标 Agent。
+- **低延迟整理与原子作废**：仅对已完结轮次（`turn.complete`）触发整理，避免未完结 `user_input` 占锁；预注入 `OVERVIEW.md` 与 `decisions.md`（≤6,000B）、采用 8 位短出处 `(ref: xxxxxxxx)` 压缩文档体积、跳过写入后的无意义确认轮次，并为 OpenAI 推理模型默认 `reasoning.effort = "low"`（支持 `CA_OPENAI_REASONING_EFFORT` 覆盖）；任意文档写入同事务原子作废该项目所有未领取的旧 `ready` Brief；`claim` 在同项目整理/简报进行中时通过前导空白保活并短时等待（最多 7s，Hook 首字节超时 500ms，离线仍 <100ms 静默退出）。
+- **契约保真与信号纯度**：`curate` 严禁将单会话私有分工范围记为全局约束，更新专题文档时非破坏性保留其他会话仍生效的契约并逐字保留请求头/端点/字段名/错误码；`briefSession` 严禁复读目标会话自身的 `recent`，上限放宽至 1,000 字符（冷启动 700 字符）以完整传递多字段契约修订；后台推理推荐使用完整版 `gpt-5.4` 以避免小模型在复杂 `supersede` 时序上的反转。
