@@ -15,7 +15,7 @@ import { briefSession, coldStarts } from '../dist/agent/inject.js';
 import { replay } from '../dist/replay/offline.js';
 import { symlinkSync, linkSync, mkdirSync } from 'node:fs';
 const project = 'a'.repeat(64);
-function fixture(t) {
+function fixture(t, extraSessions = []) {
   const dir = mkdtempSync(join(tmpdir(), 'ca-test-'));
   const s = new Store(join(dir, 'source'));
   t.after(() => {
@@ -28,7 +28,7 @@ function fixture(t) {
     anchorPath: 'root',
     worktrees: ['w', 'other'].map((id) => ({ id, rootPath: id, branch: null })),
   });
-  for (const id of ['A', 'B', 'C', 'D'])
+  for (const id of ['A', 'B', 'C', 'D', ...extraSessions])
     s.session({
       id,
       nativeId: id,
@@ -248,12 +248,14 @@ test('cold cache selects complete facts and fingerprints even unselected edits',
     '- Two. Source: events ' + hash + ', ' + hash,
     '- Three. Source: turn',
     '- Four. (Source: session ' + hash + ')',
+    '- Five. (ref: a1b2c3d4/e5f60718)',
+    '- Six (ref: a1b2c3d4).',
   ].join('\n'));
-  const facts = '- One.\n- Two.\n- Three.\n- Four.';
+  const facts = '- One.\n- Two.\n- Three.\n- Four.\n- Five.\n- Six.';
   assert.equal(cold(project), facts);
   const cached = readFileSync(cache, 'utf8');
   assert.ok(cached.includes(facts));
-  assert.doesNotMatch(cached, /Source:|`/i);
+  assert.doesNotMatch(cached, /Source:|ref:|`/i);
   const first = update('a', 'Writes must be atomic.');
   const next = update('b', 'Writes must be atomic.');
   assert.notEqual(first, next);
@@ -262,6 +264,22 @@ test('cold cache selects complete facts and fingerprints even unselected edits',
   writeDoc(s.dir, project, 'OVERVIEW.md',
     [...Array.from({ length: 30 }, (_, i) => '- Decision ' + i + ' remains active.'), latest].join('\n'));
   assert.ok(cold(project).includes(latest));
+});
+
+test('curation hints at short refs and preloads decisions through 6000 bytes', async t => {
+  const session = 'a1b2c3d4'.repeat(8);
+  const { s, emit } = fixture(t, [session]);
+  const event = emit(session, 1, 'review', { id: 'e5f60718'.repeat(8) });
+  const limit = '文'.repeat(2000);
+  for (const body of [limit, limit + '!']) {
+    writeDoc(s.dir, project, 'decisions.md', body);
+    const { runner, requests } = scripted();
+    await curateTurn(s, runner, [event]);
+    const { turn, decisions } = JSON.parse(requests[0].messages[0].content);
+    assert.equal(turn.sessionId, session);
+    assert.equal(turn.ref, '(ref: a1b2c3d4/e5f60718)');
+    assert.equal(decisions, body === limit ? limit : undefined);
+  }
 });
 
 test('curation and briefing receive small docs immediately, with no post-write round', async t => {

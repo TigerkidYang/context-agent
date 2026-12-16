@@ -99,6 +99,7 @@ export function docExcerpt(text: string, limit: number) {
       .replace(/<\/?context-agent-note\b[^>]*>|\[\/?CA\b[^\]]*\]/gi, '')
       .replace(/[（(]\s*(?:(?:source|来源|出处)[:：]|session\s+`?[a-f0-9]{64})[^()（）]*[）)]/gi, '')
       .replace(/\bsource[:：]\s*\(?(?:events?|turns?|sessions?)\b.*$/i, '')
+      .replace(/\s*\(ref:\s*[a-f0-9]{6,12}(?:\/[a-f0-9]{6,12})?\)/gi, '')
       .replace(attribution, '')
       .replace(/`?\b[a-f0-9]{64}\b`?/gi, '')
       .trimEnd()

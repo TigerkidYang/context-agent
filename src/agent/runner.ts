@@ -182,7 +182,7 @@ export class Runner {
     const instruction = guidance?.(overview);
     if (instruction) system += '\n' + instruction;
     const index = listDocs(store.dir, s.projectId);
-    const decisions = index.some(d => d.path === 'decisions.md' && d.size <= 4000)
+    const decisions = index.some(d => d.path === 'decisions.md' && d.size <= 6000)
       ? readDoc(store.dir, s.projectId, 'decisions.md') : undefined;
     if (brief && !overview && !decisions && !(Array.isArray(context.changed) && context.changed.length))
       return { trace, written, saved };
