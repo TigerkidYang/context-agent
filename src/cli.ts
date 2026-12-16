@@ -48,7 +48,8 @@ async function main() {
     throw Error('usage');
   if (cmd === 'hooks-config') {
     const agent = v.agent?.[0] ?? 'claude';
-    if (!['claude', 'codex'].includes(agent) || (selected.length > 1 && v.agent)) throw Error('usage');
+    if (!['claude', 'codex', 'antigravity'].includes(agent) || (selected.length > 1 && v.agent))
+      throw Error('usage');
     const quote = (value: string) =>
       process.platform === 'win32' ? '"' + value + '"' : "'" + value.replaceAll("'", "'\"'\"'") + "'";
     const hook = fileURLToPath(new URL('./entry/hook.js', import.meta.url));
@@ -60,6 +61,10 @@ async function main() {
       '--data-dir',
       quote(resolve(dir)),
     ].join(' ');
+    if (agent === 'antigravity') {
+      const rules = [{ hooks: [{ type: 'command', command, timeout: 5 }] }];
+      return { 'context-agent': { SessionStart: rules, PreInvocation: rules } };
+    }
     const rules = [{ hooks: [{ type: 'command', command }] }];
     return { hooks: { SessionStart: rules, UserPromptSubmit: rules } };
   }
@@ -83,7 +88,7 @@ async function main() {
         if (!(error instanceof Error && error.message === 'Missing provider credential')) throw error;
       }
     }
-    return daemon(dir, v.agent ? selected : ['claude', 'codex'], poll, provider);
+    return daemon(dir, v.agent ? selected : ['claude', 'codex', 'antigravity'], poll, provider);
   }
   if (cmd === 'replay') {
     if (!v.project) throw Error('usage');

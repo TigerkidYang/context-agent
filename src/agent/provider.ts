@@ -97,7 +97,7 @@ function messages(history: Message[], backend: Backend) {
 }
 
 function mock(req: Request): Pick<Reply, 'text' | 'toolCalls'> {
-  const { turn, overview, docs, recent, sessionId, received } = JSON.parse(req.messages[0].content);
+  const { turn, overview, docs, recent, sessionId, received, agent } = JSON.parse(req.messages[0].content);
   const results = req.messages.filter((m) => m.role === 'tool_result');
   const call = (name: string, args: ToolCall['args']) => ({
     text: '',
@@ -125,7 +125,8 @@ function mock(req: Request): Pick<Reply, 'text' | 'toolCalls'> {
     return done;
   }
   const intent = recent?.at(-1)?.intent.join(' ') ?? '';
-  if (!overview || !intent || /无关|天气|你好|谢谢|unrelated/i.test(intent)) return done;
+  const coldStart = agent === 'antigravity' && !recent?.length;
+  if (!overview || (!intent && !coldStart) || /无关|天气|你好|谢谢|unrelated/i.test(intent)) return done;
   const content = overview.trim().split('\n').at(-1).slice(0, 350);
   if (!content || received.some((s: string) => s.includes(content))) return done;
   if (!results.length) return call('read_doc', { path: 'OVERVIEW.md' });

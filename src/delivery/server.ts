@@ -6,7 +6,7 @@ import { endpoint, receive, type Packet } from '../platform/ipc.js';
 import { rejectLink } from '../platform/paths.js';
 import type { Store } from '../store/db.js';
 
-export type Activity = { agent: 'claude' | 'codex'; sessionId: string; cwd?: string };
+export type Activity = { agent: 'claude' | 'codex' | 'antigravity'; sessionId: string; cwd?: string };
 
 function claim(store: Store, req: Activity) {
   const now = Date.now();
@@ -74,12 +74,16 @@ export async function serve(store: Store, wake: (req: Activity) => void, stop: (
     const { agent, sessionId, cwd } = req;
     if (
       req.op !== 'claim' ||
-      (agent !== 'claude' && agent !== 'codex') ||
+      (agent !== 'claude' && agent !== 'codex' && agent !== 'antigravity') ||
       typeof sessionId !== 'string' ||
       !sessionId
     )
       return {};
-    const activity = { agent, sessionId, cwd: typeof cwd === 'string' ? cwd : undefined } satisfies Activity;
+    const workspace = agent === 'antigravity' && Array.isArray(req.workspacePaths)
+      ? req.workspacePaths[0]
+      : undefined;
+    const path = cwd || workspace;
+    const activity: Activity = { agent, sessionId, cwd: typeof path === 'string' ? path : undefined };
     setImmediate(wake, activity);
     try {
       return claim(store, activity) ?? { body: '' };

@@ -73,7 +73,7 @@ function scheduler(store: Store, runner: Runner, signal: AbortSignal) {
     const targets = store
       .query(
         `SELECT id FROM sessions WHERE project_id=? AND lane='main'
-      AND agent IN ('claude','codex') AND last_event_ms>=?`,
+      AND agent IN ('claude','codex','antigravity') AND last_event_ms>=?`,
       )
       .all(projectId, Date.now() - windowMs);
     for (const target of targets) {

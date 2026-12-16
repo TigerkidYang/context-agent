@@ -110,7 +110,7 @@ export class Collector {
     public root: string,
     public limit: number,
     public full: boolean,
-    private changed?: Set<string>,
+    readonly changed?: Set<string>,
   ) {}
   get stopped() {
     return this.remaining <= 0;
@@ -167,6 +167,7 @@ export class Collector {
     input: Input,
     slot = 0,
     refsOnly = false,
+    bodies: string[] = input.text ? [input.text] : [],
   ) {
     const ms = typeof time === 'number' ? time : Date.parse(string(time));
     const e: Draft = {
@@ -186,11 +187,14 @@ export class Collector {
       refs: [ref],
       ...input,
     };
-    if (e.text) {
-      if (this.store.echo(s.id, e.text, checksum(e.text))) {
+    // Check even indexed bodies before discarding them. Never persist raw echo candidates.
+    for (const text of bodies) {
+      if (text && this.store.echo(s.id, text, checksum(text))) {
         Object.assign(e, index(true), { files: [] });
         refsOnly = false;
       }
+    }
+    if (e.text) {
       e.text =
         e.visibility === 'index'
           ? undefined
@@ -199,6 +203,7 @@ export class Collector {
     const result = this.store.event(e, refsOnly);
     this.stats[result]++;
     if (result !== 'deduplicated' && e.origin !== 'injected') this.dirty.add(s.id);
+    return e;
   }
   flush() {
     for (const id of this.dirty) {

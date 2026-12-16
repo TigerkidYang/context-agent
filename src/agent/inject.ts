@@ -34,7 +34,7 @@ export async function briefSession(
     system,
     {
       sessionId,
-      agent: recent.at(-1)?.agent,
+      agent: recent.at(-1)?.agent ?? store.query('SELECT agent FROM sessions WHERE id=?').get(sessionId)?.agent,
       recent,
       received,
       changed: changed

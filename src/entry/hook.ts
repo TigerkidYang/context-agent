@@ -9,7 +9,7 @@ function option(name: string) {
 
 async function hook() {
   const agent = option('agent');
-  if (agent !== 'claude' && agent !== 'codex') return {};
+  if (agent !== 'claude' && agent !== 'codex' && agent !== 'antigravity') return {};
   const dir = option('data-dir') ?? join(homedir(), '.context-agent');
   const chunks: Buffer[] = [];
   let size = 0;
@@ -18,18 +18,41 @@ async function hook() {
     if (size > 1024 * 1024) return {};
     chunks.push(chunk);
   }
-  const {
-    session_id: sessionId,
-    cwd,
-    hook_event_name: eventName,
-    transcript_path: transcriptPath,
-  } = JSON.parse(Buffer.concat(chunks).toString());
-  if (!sessionId || !['SessionStart', 'UserPromptSubmit'].includes(eventName)) return {};
-  const reply = await requestIpc(dir, { op: 'claim', agent, sessionId, cwd, eventName, transcriptPath }, 120);
+  const input = JSON.parse(Buffer.concat(chunks).toString());
+  const ag = agent === 'antigravity';
+  const sessionId = ag ? input.conversationId : input.session_id;
+  const eventName = ag ? input.hookEventName : input.hook_event_name;
+  if (typeof sessionId !== 'string' || !sessionId.trim()) return {};
+  if (eventName !== 'SessionStart' && eventName !== (ag ? 'PreInvocation' : 'UserPromptSubmit'))
+    return {};
+  // Validate optional host context without forwarding it or claiming for the parent.
+  if (ag) {
+    const { rootConversationId, invocationNum, initialNumSteps } = input;
+    if (rootConversationId != null && typeof rootConversationId !== 'string') return {};
+    for (const n of [invocationNum, initialNumSteps])
+      if (n != null && (!Number.isInteger(n) || n < 0)) return {};
+  }
+  const workspacePaths = ag && Array.isArray(input.workspacePaths) ? input.workspacePaths : undefined;
+  const reply = await requestIpc(
+    dir,
+    {
+      op: 'claim',
+      agent,
+      sessionId,
+      eventName,
+      workspacePaths,
+      cwd: input.cwd || workspacePaths?.[0],
+      transcriptPath: ag ? input.transcriptPath : input.transcript_path,
+    },
+    120,
+  );
   const body = reply?.body;
-  return typeof body === 'string' && body.trim()
-    ? { hookSpecificOutput: { hookEventName: eventName, additionalContext: body } }
-    : {};
+  if (typeof body !== 'string' || !body.trim()) return {};
+  if (ag) {
+    const systemMessage = { systemMessage: body, metadata: { source: 'context-agent' } };
+    return { injectSteps: [{ systemMessage }] };
+  }
+  return { hookSpecificOutput: { hookEventName: eventName, additionalContext: body } };
 }
 
 process.stdout.on('error', () => process.exit(0));

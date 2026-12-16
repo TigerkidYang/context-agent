@@ -5,6 +5,10 @@ import { normalizePath } from '../platform/paths.js';
 import { index, reply, tool, user, type Collector, type Input } from './collector.js';
 import { string } from './io.js';
 
+export function transcriptPath(brain: string, id: string) {
+  return join(brain, id, '.system_generated/logs/transcript.jsonl');
+}
+
 export function antigravity(c: Collector) {
   c.sql('conversation_summaries.db', (db) => {
     const cols = db
@@ -65,7 +69,8 @@ export function antigravity(c: Collector) {
   for (const entry of entries) {
     if (!entry.isDirectory() || c.stopped) continue;
     const id = entry.name,
-      path = join(brain, id, '.system_generated/logs/transcript.jsonl');
+      path = transcriptPath(brain, id);
+    if (c.changed && !c.changed.has(path)) continue;
     if (!existsSync(path) && !c.sessions.has(c.id(id))) continue;
     const s = c.session(id);
     let last = Number(c.store.cursor(hashKey(c.agent, normalizePath(path))).state?.last ?? -1);
@@ -87,7 +92,6 @@ export function antigravity(c: Collector) {
         } else if (Object.keys(done).length) return;
         let input: Input = index();
         if (r.type === 'USER_INPUT' && r.source === 'USER_EXPLICIT') {
-          state.turn = String(r.step_index);
           input = user(string(r.content));
         } else if (r.type === 'PLANNER_RESPONSE') {
           input = reply(string(r.content));
@@ -100,16 +104,20 @@ export function antigravity(c: Collector) {
           input = { kind: 'error', text: string(r.error) || string(r.content) };
         else if (r.type === 'GENERIC') input = { kind: 'status', visibility: 'index' };
         input.meta = { ...input.meta, status: string(r.status) };
-        input.turnId = state.turn ?? null;
+        input.turnId = input.kind === 'user_input' ? String(r.step_index) : state.turn ?? null;
         const prior =
           r.status !== 'DONE' &&
           c.store
             .query("SELECT 1 FROM events WHERE id=? AND json_extract(meta_json,'$.status')='DONE'")
             .get(hashKey(s.id, key, slot));
-        c.emit(s, key, ref, r.created_at, input, slot, !!prior);
+        const event = c.emit(s, key, ref, r.created_at, input, slot, !!prior, [
+          string(r.content), string(r.error),
+        ]);
+        if (event.origin === 'human') state.turn = event.turnId;
       });
     scan();
-    if (existsSync(join(c.root, 'conversations', id + '.db')) && !c.stopped) {
+    // Live polling picks up late JSONL writes without blocking IPC.
+    if (!c.changed && existsSync(join(c.root, 'conversations', id + '.db')) && !c.stopped) {
       let ahead = false;
       c.sql(join('conversations', id + '.db'), (db) => {
         ahead = Number(db.prepare('SELECT max(idx) n FROM steps').get()?.n) > last;

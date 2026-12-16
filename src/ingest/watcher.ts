@@ -1,4 +1,5 @@
-import { statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { transcriptPath } from './antigravity.js';
 import { join } from 'node:path';
 import { roots } from '../platform/paths.js';
 import type { Store } from '../store/db.js';
@@ -32,6 +33,17 @@ export function watcher(store: Store, agents: Agent[], notify: (event: UnifiedEv
           claude ? /\.jsonl$/ : /^rollout-.*\.jsonl$/,
         ))
           next.set(path, stamp(path));
+      }
+      if (agent === 'antigravity') {
+        const brain = join(root, 'brain');
+        if (existsSync(brain)) {
+          for (const entry of readdirSync(brain, { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue;
+            const path = transcriptPath(brain, entry.name);
+            const signature = stamp(path);
+            if (signature) next.set(path, signature);
+          }
+        }
       }
       for (const [path, signature] of next) if (signature !== seen.get(path)) changed.add(path);
       if (!changed.size) {
