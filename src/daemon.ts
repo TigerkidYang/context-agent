@@ -87,11 +87,7 @@ function scheduler(
       for (const turn of digest(events)) {
         if (signal.aborted) return;
         const rows = turn.eventIds.map((id) => lookup.get(id)!);
-        if (
-          !rows.some(human) ||
-          !rows.some((e) => updated.has(e.id) && (human(e) || turn.complete))
-        )
-          continue;
+        if (!turn.complete || !rows.some(human) || !rows.some(e => updated.has(e.id))) continue;
         const { written } = await curateTurn(store, runner, rows, { maxSeq, signal });
         if (written.length) changed.set(session, [...(changed.get(session) ?? []), ...written]);
       }

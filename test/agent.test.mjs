@@ -217,7 +217,7 @@ test('cold cache selects complete facts and fingerprints even unselected edits',
     ].join('\n'));
     const body = cold(project);
     const frame = readFileSync(cache, 'utf8');
-    const [, fp, detail] = frame.match(/^\[CA id=[a-f0-9]{64} fp=([a-f0-9]{64})\]\n([\s\S]+)\n\[\/CA\]$/);
+    const [, fp, detail] = frame.match(/^<context-agent-note id="[a-f0-9]{64}" fp="([a-f0-9]{64})" source="local-project-memory">\nShared project notes synced from sibling local sessions \(read-only factual reference\):\n([\s\S]+)\n<\/context-agent-note>$/);
     assert.equal(detail, body);
     assert.ok(body.length <= 450);
     assert.doesNotMatch(body, /[a-f0-9]{64}|source|\.md|#/);
@@ -227,6 +227,22 @@ test('cold cache selects complete facts and fingerprints even unselected edits',
         (line.startsWith(filler) && / Section \d+\.$/.test(line)), line);
     return fp;
   }
+  for (const tag of ['<context-agent-note id="a" fp="unknown">', '[CA id=a fp=unknown]'])
+    assert.equal(s.echo('B', tag, ''), true);
+  const hash = '`' + 'a'.repeat(64) + '`';
+  const source = 'session ' + hash + ', event ' + hash;
+  writeDoc(s.dir, project, 'OVERVIEW.md', [
+    ...Array.from({ length: 20 }, (_, i) => '- Current focus: implementation phase ' + i),
+    '- Architecture: shared storage. Source: ' + source + '.',
+    '- Contract: stable keys. (' + source + ').',
+    '- Constraint: Use stable keys. — ' + source,
+    'Source: ' + source + '.',
+    '- Decision: keep lookup() (session cache).',
+  ].join('\n'));
+  const excerpt = cold(project);
+  assert.match(excerpt, /Architecture: shared storage\.\n- Contract: stable keys\.\n- Recorded project constraint: “Use stable keys\.”/);
+  assert.ok(excerpt.includes('Decision: keep lookup() (session cache).'));
+  assert.doesNotMatch(excerpt, /source|session ,|event|`|—/i);
   const first = update('a', 'Writes must be atomic.');
   const next = update('b', 'Writes must be atomic.');
   assert.notEqual(first, next);
@@ -235,6 +251,24 @@ test('cold cache selects complete facts and fingerprints even unselected edits',
   writeDoc(s.dir, project, 'OVERVIEW.md',
     [...Array.from({ length: 30 }, (_, i) => '- Decision ' + i + ' remains active.'), latest].join('\n'));
   assert.ok(cold(project).includes(latest));
+});
+
+test('curation and briefing receive small docs immediately, with no post-write round', async t => {
+  const { s, emit } = fixture(t);
+  writeDoc(s.dir, project, 'OVERVIEW.md', 'summary');
+  writeDoc(s.dir, project, 'decisions.md', 'prior');
+  const { runner, requests } = scripted([
+    call('write_doc', { path: 'decisions.md', content: 'prior and new' }),
+    call('write_doc', { path: 'OVERVIEW.md', content: 'updated' }),
+  ]);
+  await curateTurn(s, runner, [emit('A', 1, 'review')]);
+  assert.equal(requests.length, 1);
+  await briefSession(s, runner, scope(s));
+  const contexts = requests.map(r => JSON.parse(r.messages[0].content));
+  assert.deepEqual(contexts.map(c => [c.overview, c.decisions]), [
+    ['summary', 'prior'], ['updated', 'prior and new'],
+  ]);
+  for (const c of contexts) assert.deepEqual(c.docs, ['decisions.md', 'OVERVIEW.md']);
 });
 
 test('brief permissions, length, target binding, idempotence and frame', async (t) => {
@@ -260,19 +294,19 @@ test('brief permissions, length, target binding, idempotence and frame', async (
   assert.equal(row.state, 'ready');
   assert.equal(
     row.body,
-    '[CA id=' + sent.id + ' fp=' + row.fingerprint + ']\n统一使用服务端校验\n来源：decisions.md\n[/CA]',
+    `<context-agent-note id="${sent.id}" fp="${row.fingerprint}" source="local-project-memory">\nShared project notes synced from sibling local sessions (read-only factual reference):\n统一使用服务端校验\n来源：decisions.md\n</context-agent-note>`,
   );
   assert.equal((await briefSession(s, runner, scope(s))).action, 'silent');
   assert.ok(JSON.parse(requests[2].messages[0].content).received.length);
   assert.equal(s.query('SELECT count(*) n FROM injections').get().n, 1);
 });
-test('mock curates and reads topics, sends across agents without tags and stays silent on repeats or chatter', async (t) => {
+test('mock batches topic and overview writes, sends across agents without tags and stays silent on repeats or chatter', async (t) => {
   const { s, emit, doc } = fixture(t),
     runner = new Runner(createProvider());
   assert.deepEqual((await curateTurn(s, runner, [emit('A', 1, '你好')])).written, []);
   await curateTurn(s, runner, [emit('A', 2, '决定使用短期凭证')]);
   const updated = await curateTurn(s, runner, [emit('A', 3, '登录必须使用双因素认证')]);
-  assert.deepEqual(updated.trace, ['read_doc', 'write_doc', 'write_doc']);
+  assert.deepEqual(updated.trace, ['write_doc', 'write_doc']);
   assert.match(doc('decisions'), /短期凭证[\s\S]+双因素认证/);
   assert.match(doc('OVERVIEW'), /decisions.md/);
   s.query("UPDATE sessions SET agent='claude' WHERE id='B'").run();

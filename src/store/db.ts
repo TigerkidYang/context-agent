@@ -56,13 +56,13 @@ export class Store {
     return Number(this.query('SELECT max(seq) seq FROM events').get()?.seq);
   }
   echo(session: string, text: string, checksum: string) {
-    const frames = [...text.matchAll(/\[CA id=([^\s\]]+) fp=([^\s\]]+)\]/g)];
+    const frames = [...text.matchAll(/<context-agent-note\s+id="[^"]+"\s+fp="([^"]+)"(?:\s+source="local-project-memory")?>|\[CA id=[^\s\]]+ fp=([^\s\]]+)\]/g)];
     const fingerprints = new Set([
       checksum,
       hashKey(text.replace(/\s+/g, ' ').trim()),
       text.trim(),
     ]);
-    for (const frame of frames) fingerprints.add(frame[2]);
+    for (const frame of frames) fingerprints.add(frame[1] ?? frame[2]);
     for (const fp of text.match(/\b[a-f0-9]{64}\b/g) ?? []) fingerprints.add(fp);
     let matched = frames.length > 0;
     const update = this.query(

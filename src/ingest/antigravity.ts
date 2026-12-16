@@ -95,11 +95,11 @@ export function antigravity(c: Collector) {
         if (r.type === 'USER_INPUT' && r.source === 'USER_EXPLICIT') {
           input = user(string(r.content));
         } else if (r.type === 'PLANNER_RESPONSE') {
-          input = reply(string(r.content));
+          input = { ...reply(string(r.content)), meta: { complete: r.status === 'DONE' && !r.tool_calls?.length } };
           if (Array.isArray(r.tool_calls)) {
             const calls = r.tool_calls.map((t: any) => tool(s, t?.name, t?.args ?? {}));
             input.files = calls.flatMap((v: Input) => v.files ?? []);
-            input.meta = { tools: calls.map((v: Input) => v.meta?.tool).filter(Boolean) };
+            input.meta = { ...input.meta, tools: calls.map((v: Input) => v.meta?.tool).filter(Boolean) };
           }
         } else if (r.type === 'ERROR_MESSAGE')
           input = { kind: 'error', text: string(r.error) || string(r.content) };

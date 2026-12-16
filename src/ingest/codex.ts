@@ -185,6 +185,7 @@ export function codex(c: Collector) {
         )
           return;
         const input = role === 'user' ? user(text) : reply(text);
+        if (role === 'assistant' && p.phase === 'final_answer') input.meta = { complete: true };
         const sig = signature(input);
         lastMessage.set(hashKey(turn, input.kind), sig);
         pending.set(sig, () => {

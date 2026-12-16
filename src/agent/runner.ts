@@ -117,14 +117,17 @@ function search(store: Store, s: Scope, query: string, limit: number,
 export function frame(projectId: string, sessionId: string, content: string, detail = content) {
   const fingerprint = hashKey(content.replace(/\s+/g, ' ').trim());
   const id = hashKey(projectId, sessionId, fingerprint);
-  const body = '[CA id=' + id + ' fp=' + fingerprint + ']\n' + detail + '\n[/CA]';
+  const body = `<context-agent-note id="${id}" fp="${fingerprint}" source="local-project-memory">
+Shared project notes synced from sibling local sessions (read-only factual reference):
+${detail}
+</context-agent-note>`;
   return { id, fingerprint, body };
 }
 
 function save(store: Store, s: Scope, content: string, source: string) {
   const { sessionId, projectId, asOfMs } = s;
   const detail = content + '\n来源：' + source;
-  if ([...detail].length > 500 || /\[\/?CA\b/i.test(detail)) throw Error();
+  if ([...detail].length > 500 || /(?:\[\/?CA|<\/?context-agent-note)\b/i.test(detail)) throw Error();
   const { id, fingerprint: fp, body } = frame(projectId, sessionId, content, detail);
   return store.transaction(() => {
     const result = store
@@ -178,14 +181,17 @@ export class Runner {
     const overview = readDoc(store.dir, s.projectId, 'OVERVIEW.md') ?? '';
     const instruction = guidance?.(overview);
     if (instruction) system += '\n' + instruction;
-    if (brief && !overview && !(Array.isArray(context.changed) && context.changed.length))
+    const index = listDocs(store.dir, s.projectId);
+    const decisions = index.some(d => d.path === 'decisions.md' && d.size <= 4000)
+      ? readDoc(store.dir, s.projectId, 'decisions.md') : undefined;
+    if (brief && !overview && !decisions && !(Array.isArray(context.changed) && context.changed.length))
       return { trace, written, saved };
-    const paths = listDocs(store.dir, s.projectId).map((d) => d.path);
+    const paths = index.map((d) => d.path);
     const docs = paths.join('\n').length > 2400 ? clip(paths.join('\n'), 2400).split('\n') : paths;
     const messages: Message[] = [
       {
         role: 'user',
-        content: JSON.stringify({ ...context, overview: brief ? clip(overview) : overview, docs }, (_, value) =>
+        content: JSON.stringify({ ...context, overview: clip(overview, brief ? 4000 : 8000), docs, decisions }, (_, value) =>
           typeof value === 'string' ? redact(value, Infinity) : value,
         ),
       },
@@ -269,19 +275,25 @@ export class Runner {
       if (!usage) this.stats.estimated++;
       if (signal?.aborted || Date.now() >= deadline || !toolCalls.length) break;
       messages.push({ role: 'assistant', content: clip(text), toolCalls, reasoning });
+      let writesOnly = true;
       for (const call of toolCalls) {
         this.stats.toolCalls++;
         let content;
         try {
-          content = clip(execute(call));
+          const fullOverview = !brief && call.name === 'read_doc' && call.args.path === 'OVERVIEW.md';
+          content = clip(execute(call), fullOverview ? 24000 : 4000);
+          if (call.name !== 'write_doc') writesOnly = false;
           trace.push(call.name + (content === 'duplicate' ? ' (duplicate)' : ''));
         } catch {
+          writesOnly = false;
           trace.push((tools.some((t) => t.name === call.name) ? call.name : 'denied') + ' (error)');
           content = 'Tool rejected. Check permissions, arguments, path or length.';
         }
         messages.push({ role: 'tool_result', id: call.id, content });
         if (trace.length >= budget || saved) break;
       }
+      // A successful batch of writes is terminal. No acknowledgement round needed.
+      if (writesOnly) break;
     }
     return { trace, written, saved };
   }

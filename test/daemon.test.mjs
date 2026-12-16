@@ -187,7 +187,7 @@ test('Antigravity cold start prepares an existing decision without a transcript 
   const fact = '决定统一使用 SQLite';
   writeFileSync(join(dir, 'projects', project_id, 'OVERVIEW.md'), '# 项目总览\n- ' + fact);
   const body = invoke('SessionStart', true);
-  assert.ok(body.startsWith('[CA id=') && body.includes(fact));
+  assert.ok(body.startsWith('<context-agent-note id="') && body.includes(fact));
   invoke('PreInvocation');
   append('SYSTEM_MESSAGE', body);
   await until(() => store.query("SELECT id FROM injections WHERE state='echoed'").get());
@@ -297,7 +297,7 @@ test('live Claude decision reaches Codex hook once and echo causes no new knowle
   const read = () => docs.map((path) => readFileSync(path, 'utf8'));
   const before = read();
   assert.ok(before.every((s) => s.includes(fact)));
-  assert.ok(packet.body.startsWith('[CA id=') && packet.body.includes(fact));
+  assert.ok(packet.body.startsWith('<context-agent-note id="') && packet.body.includes(fact));
   const result = hook();
   assert.equal(result.status, 0);
   assert.deepEqual(JSON.parse(result.stdout), {
@@ -479,6 +479,7 @@ test('new Claude session gets Codex overview on first concurrent claim and echoe
   const store = await start(true);
   const fact = '决定必须统一使用 SQLite';
   codex({ type: 'user_message', message: fact, turn_id: 'new' }, 'event_msg');
+  codex({ type: 'task_complete', turn_id: 'new' }, 'event_msg');
   const project = store.events()[0].projectId;
   await until(() => existsSync(join(dir, 'projects', project, '.cold-start.txt')));
   const req = { op: 'claim', agent: 'claude', cwd, sessionId: 'a', eventName: 'SessionStart' };
@@ -486,7 +487,7 @@ test('new Claude session gets Codex overview on first concurrent claim and echoe
   const packets = replies.filter(r => r.body);
   assert.equal(packets.length, 1);
   const [{ body, id, fingerprint }] = packets;
-  assert.ok(body.startsWith('[CA id=' + id + ' fp=' + fingerprint + ']'));
+  assert.ok(body.startsWith(`<context-agent-note id="${id}" fp="${fingerprint}" source="local-project-memory">`));
   assert.ok(body.includes(fact));
   assert.deepEqual(await ipc({ ...req, eventName: 'UserPromptSubmit' }), { body: '' });
   claude({ uuid: 'echo', attachment: { type: 'hook_additional_context', content: body } });
@@ -534,8 +535,12 @@ test('claims during curation lead two brief workers with detailed changes', asyn
   });
   const claim = sessionId => ipc({ op: 'claim', agent: 'codex', sessionId, cwd });
   await claim('other');
-  const started = Date.now();
   claude({ uuid: 'new', message: { role: 'user', content: 'new decision' } });
+  await until(() => store.events().some(e => e.text === 'new decision'));
+  await sleep(1200);
+  assert.equal(existsSync(join(dir, 'curating')), false);
+  const started = Date.now();
+  claude({ uuid: 'end', message: { role: 'assistant', content: 'ok', stop_reason: 'end_turn' } });
   await until(() => existsSync(join(dir, 'curating')));
   assert.ok(Date.now() - started < 1900);
   await claim('priority');

@@ -97,7 +97,7 @@ function messages(history: Message[], backend: Backend) {
 }
 
 function mock(req: Request): Pick<Reply, 'text' | 'toolCalls'> {
-  const { turn, overview, docs, recent, sessionId, received, agent } = JSON.parse(req.messages[0].content);
+  const { turn, overview, docs, decisions, recent, sessionId, received, agent } = JSON.parse(req.messages[0].content);
   const results = req.messages.filter((m) => m.role === 'tool_result');
   const call = (name: string, args: ToolCall['args']) => ({
     text: '',
@@ -110,19 +110,19 @@ function mock(req: Request): Pick<Reply, 'text' | 'toolCalls'> {
     if (!/决定|必须|统一|禁止|改为|确定|拍板|decided|must/i.test(intent)) return done;
     const fact = intent.slice(0, 180);
     if (overview.includes(fact)) return done;
-    const exists = docs.includes(path);
+    const exists = decisions === undefined && docs.includes(path);
     if (exists && !results.length) return call('read_doc', { path });
-    if (results.length === Number(exists))
-      return call('write_doc', {
+    if (results.length !== Number(exists)) return done;
+    return { text: '', toolCalls: [
+      { id: 'decision', name: 'write_doc', args: {
         path,
-        content: (results[0]?.content ?? '# 决策') + '\n- ' + fact + ' (' + turn.sessionId + ')',
-      });
-    if (results.length === Number(exists) + 1)
-      return call('write_doc', {
+        content: (decisions ?? results[0]?.content ?? '# 决策') + '\n- ' + fact + ' (' + turn.sessionId + ')',
+      } },
+      { id: 'overview', name: 'write_doc', args: {
         path: 'OVERVIEW.md',
         content: (overview || '# 项目总览\n[决策](decisions.md)') + '\n- ' + fact,
-      });
-    return done;
+      } },
+    ] };
   }
   const intent = recent?.at(-1)?.intent.join(' ') ?? '';
   const coldStart = agent === 'antigravity' && !recent?.length;
@@ -227,6 +227,9 @@ export function createProvider(
               instructions: system,
               input: history,
               store: false,
+              reasoning: /^(?:gpt-5|o[134])/i.test(model)
+                ? { effort: process.env.CA_OPENAI_REASONING_EFFORT?.trim() || 'low' }
+                : undefined,
               include: ['reasoning.encrypted_content'],
               max_output_tokens: maxOutputTokens,
               tools: tools.map((t) => ({ type: 'function', ...t, strict: false })),

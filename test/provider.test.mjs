@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 
-async function fixture(t, backend, reply) {
+async function fixture(t, backend, reply, model = undefined) {
   const calls = [];
   const server = createServer(async (req, res) => {
     let data = '';
@@ -22,6 +22,7 @@ async function fixture(t, backend, reply) {
   t.after(() => server.close());
   const provider = createProvider(backend, {
     baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1',
+    model,
     keyEnv: 'CA_TEST_UNUSED',
   });
   return { provider, calls };
@@ -33,6 +34,22 @@ const request = {
   maxOutputTokens: 256,
   timeoutMs: 2000,
 };
+test('Responses reasoning applies only to reasoning models and respects overrides', async t => {
+  const key = 'CA_OPENAI_REASONING_EFFORT';
+  const previous = process.env[key];
+  t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  delete process.env[key];
+  for (const model of ['gpt-4.1-mini', 'gpt-5-mini', 'o1', 'o3-mini', 'o4-mini']) {
+    const { provider, calls } = await fixture(t, 'openai-responses',
+      () => ({ status: 'completed', output: [] }), model);
+    await provider.generate(request);
+    assert.deepEqual(calls[0].body.reasoning, model === 'gpt-4.1-mini' ? undefined : { effort: 'low' });
+    process.env[key] = 'medium';
+    await provider.generate(request);
+    assert.deepEqual(calls[1].body.reasoning, model === 'gpt-4.1-mini' ? undefined : { effort: 'medium' });
+    delete process.env[key];
+  }
+});
 const args = { path: 'note.md' },
   fn = { name: 'read_doc', arguments: JSON.stringify(args) };
 for (const backend of ['openai-responses', 'openai-chat', 'anthropic-messages']) {

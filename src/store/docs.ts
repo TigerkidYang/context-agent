@@ -67,10 +67,19 @@ export function writeDoc(dir: string, project: string, name: string, body: strin
 
 const priority = /决策|决定|拍板|约束|必须|禁止|不得|契约|最新|变更|进展|已完成|上线|\b(?:decisions?|constraints?|must|required|never|contracts?|latest|changes?|updated?|progress|approved)\b/i;
 const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
+const meta = /^(?:#{1,6}|[-*+]|\d+[.)])?\s*\*{0,2}(?:new implementation focus|current focus|scope|status|progress)\b/i;
+const core = /决策|决定|契约|约束|架构|\b(?:decisions?|constraints?|contracts?|architecture)\b/i;
 function importance(text: string) {
+  if (meta.test(text)) return -1;
+  if (core.test(text)) return /\b(?:latest|current)\b|最新|生效/i.test(text) ? 4 : 3;
   if (/最新|当前生效|刚刚|\b(?:latest|current|newly)\b/i.test(text)) return 2;
   return priority.test(text) ? 1 : 0;
 }
+
+const ref = '`?[a-f0-9]{64}`?';
+const attribution = new RegExp(
+  String.raw`(?:(?:\bsource|来源|出处)[:：]\s*)?(?:session(?:Id)?[:=]?\s*)?${ref}(?:[,\s]+event(?:Id)?[:=]?\s*${ref})?\.?$`, 'i',
+);
 
 // Rank whole entries, then restore document order so related facts stay together.
 export function docExcerpt(text: string, limit: number) {
@@ -86,8 +95,17 @@ export function docExcerpt(text: string, limit: number) {
   }
   for (const raw of text.split(/\r?\n/)) {
     const line = raw
-      .replace(/[（(](?:source|来源|出处)[:：][^()（）]*[a-f0-9]{64}[^()（）]*[）)]/gi, '')
-      .replace(/\b[a-f0-9]{64}\b/gi, '')
+      .trimEnd()
+      .replace(/<\/?context-agent-note\b[^>]*>|\[\/?CA\b[^\]]*\]/gi, '')
+      .replace(/[（(]\s*(?:(?:source|来源|出处)[:：]|session\s+`?[a-f0-9]{64})[^()（）]*[）)]/gi, '')
+      .replace(/\bsource:\s*session\b.*$/i, '')
+      .replace(attribution, '')
+      .replace(/`?\b[a-f0-9]{64}\b`?/gi, '')
+      .trimEnd()
+      .replace(/(?:\s+[-|—–]|[,;|—–]|\s+\(\s*\))$/, '')
+      .replace(/\s+([.。])$/, '$1')
+      .replace(/([.。])[.。]$/, '$1')
+      .replace(/^(\s*(?:[-*+]\s+)?)(?:\*\*)?Constraint:(?:\*\*)?\s*(.+)$/i, '$1Recorded project constraint: “$2”')
       .trim();
     if (/^#{1,6}(?:\s|$)/.test(line)) {
       section = importance(line);
