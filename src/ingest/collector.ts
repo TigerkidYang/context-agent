@@ -100,6 +100,7 @@ export class Collector {
   sessions = new Map<string, Located>();
   probe = gitProbe();
   private dirty = new Set<string>();
+  private locations = new Map<string, string>();
   private sourceId = '';
   get remaining() {
     return this.limit - this.stats.added - this.stats.updated;
@@ -111,6 +112,8 @@ export class Collector {
     public limit: number,
     public full: boolean,
     readonly changed?: Set<string>,
+    readonly policy?: import('../store/config.js').Policy,
+    readonly denied = new Set<string>(),
   ) {}
   get stopped() {
     return this.remaining <= 0;
@@ -124,14 +127,27 @@ export class Collector {
     lane = 'main',
     info: Partial<Session> = {},
     extra: Row = {},
-  ): Located {
+  ): Located | undefined {
     const id = this.id(native, lane);
     const cached = this.sessions.get(id);
-    if (cached && (!cwd || cached.cwd)) return cached;
+    if (this.policy && !cwd && !info.workspaceRoots && this.denied.has(id)) return;
+    if (cached && (!cwd || (this.policy ? this.locations.get(id) === cwd : cached.cwd)) && !info.workspaceRoots) {
+      this.accepted = true;
+      return cached;
+    }
     const old = this.store.query('SELECT cwd,activity,meta_json FROM sessions WHERE id=?').get(id);
     const meta = JSON.parse(String(old?.meta_json ?? '{}'));
-    const path = string(cwd) || string(old?.cwd);
-    const project = path ? this.probe(path) : undefined;
+    const candidates = cwd || info.workspaceRoots ? [cwd, ...(info.workspaceRoots ?? [])] : [old?.cwd];
+    const match = this.policy?.match(this.agent, candidates);
+    if (this.policy && !match) {
+      this.denied.add(id);
+      this.sessions.delete(id);
+      return;
+    }
+    this.denied.delete(id);
+    this.accepted = true;
+    const path = match?.cwd ?? (string(cwd) || string(old?.cwd));
+    const project = match?.project ?? (path ? this.probe(path) : undefined);
     if (project) this.store.project(project);
     const tree = project?.worktrees[0];
     const s: Located = {
@@ -151,7 +167,11 @@ export class Collector {
       focus: { intent: '', topics: [], files: [], updatedAt: 0 },
       ...info,
     };
+    const policy = this.policy;
+    if (policy) s.workspaceRoots = s.workspaceRoots.filter(root =>
+      policy.match(this.agent, [root])?.project.id === s.projectId);
     this.store.session(s, { ...meta, ...extra });
+    if (cwd) this.locations.set(id, cwd);
     this.sessions.set(id, s);
     this.stats.sessions = this.sessions.size;
     return s;
@@ -231,9 +251,11 @@ export class Collector {
         .run(JSON.stringify(focus), id);
     }
   }
+  private accepted = false;
   private source(path: string, run: (cursor: Row) => Row) {
     if (this.changed && !this.changed.has(path)) return;
     const id = (this.sourceId = hashKey(this.agent, normalizePath(path)));
+    this.accepted = false;
     const old = this.store.cursor(id);
     if (!existsSync(path)) {
       this.stats.missing++;
@@ -241,7 +263,7 @@ export class Collector {
     }
     try {
       const next = run(this.full ? {} : structuredClone(old));
-      this.store.source(id, this.agent, path, next);
+      if (!this.policy || this.accepted || !path.endsWith('.jsonl')) this.store.source(id, this.agent, path, next);
     } catch (err) {
       if (
         (err as NodeJS.ErrnoException).code === 'ERR_SQLITE_ERROR' &&
@@ -250,7 +272,7 @@ export class Collector {
         throw err;
       if (/locked|SQLITE_BUSY|EBUSY/.test(String(err))) this.stats.locks++;
       this.stats.errors++;
-      this.store.source(id, this.agent, path, old, 'degraded');
+      if (!this.policy || this.accepted || !path.endsWith('.jsonl')) this.store.source(id, this.agent, path, old, 'degraded');
     }
   }
   sql(name: string, read: (db: DatabaseSync, cursor: Row) => void) {

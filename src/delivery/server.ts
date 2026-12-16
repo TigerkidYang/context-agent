@@ -3,30 +3,45 @@ import { chmodSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { endpoint, receive, type Packet } from '../platform/ipc.js';
-import { rejectLink } from '../platform/paths.js';
+import { rejectLink, roots } from '../platform/paths.js';
 import type { Store } from '../store/db.js';
+import type { Agent } from '../model/types.js';
+import type { Policy } from '../store/config.js';
+import { Collector } from '../ingest/collector.js';
+import { claimCold } from '../agent/inject.js';
 
-export type Activity = { agent: 'claude' | 'codex' | 'antigravity'; sessionId: string; cwd?: string };
+type Access = { policy: Policy; cold: (project: string) => string };
 
-function claim(store: Store, req: Activity) {
+function claim(store: Store, req: Packet, { policy, cold }: Access) {
+  const { agent, sessionId, cwd, workspacePaths } = req;
+  if ((agent !== 'claude' && agent !== 'codex' && agent !== 'antigravity' && agent !== 'opencode') ||
+      typeof sessionId !== 'string' || !sessionId.trim() || !policy.agents.includes(agent)) return;
   const now = Date.now();
   return store.transaction(() => {
-    const session = store
-      .query(
-        `SELECT id,epoch,project_id FROM sessions
-      WHERE agent=? AND native_id=? AND lane='main'`,
-      )
-      .get(req.agent, req.sessionId);
+    const old = store.query(
+      `SELECT id,epoch,project_id,cwd,json_extract(meta_json,'$.hookSeen') seen FROM sessions
+       WHERE agent=? AND native_id=? AND lane='main'`,
+    ).get(agent, sessionId);
+    const paths = [cwd, ...(Array.isArray(workspacePaths) ? workspacePaths : [])].filter(Boolean);
+    const match = policy.match(agent, paths.length ? paths : [old?.cwd]);
+    if (!match || (old?.project_id && old.project_id !== match.project.id)) return;
+    const project = match.project.id;
+    const session = old?.project_id ? old :
+      new Collector(store, agent, roots()[agent], Infinity, false, undefined, policy)
+        .session(sessionId, match.cwd);
     if (!session) return;
-    store.query("UPDATE sessions SET last_event_ms=?,activity='active' WHERE id=?").run(now, session.id);
-    return store
+    store.query(`UPDATE sessions SET last_event_ms=?,activity='active',
+      meta_json=json_set(meta_json,'$.hookSeen',1) WHERE id=?`).run(now, session.id);
+    const ready = store
       .query(
         `UPDATE injections SET state='claimed',claimed_ms=?
       WHERE id=(SELECT id FROM injections WHERE session_id=? AND epoch=? AND state='ready'
         AND project_id=? AND expires_ms>? ORDER BY created_ms DESC,rowid DESC LIMIT 1)
       RETURNING body,id,fingerprint`,
       )
-      .get(now, session.id, session.epoch, session.project_id, now);
+      .get(now, session.id, session.epoch, project, now);
+    if (ready || old?.seen) return ready;
+    return claimCold(store, project, String(session.id), cold(project), now);
   });
 }
 
@@ -47,7 +62,7 @@ async function removeStale(path: string) {
   unlinkSync(path);
 }
 
-export async function serve(store: Store, wake: (req: Activity) => void, stop: () => void, mode: string) {
+export async function serve(store: Store, access: () => Access, stop: () => void, mode: string) {
   const path = endpoint(store.dir);
   const unix = process.platform !== 'win32';
   if (unix) await removeStale(path);
@@ -59,34 +74,34 @@ export async function serve(store: Store, wake: (req: Activity) => void, stop: (
 
   function dispatch(req: Packet) {
     if (req.op === 'ping') {
-      const counts = store
-        .query(
-          `SELECT count(*) FILTER(WHERE state='ready' AND expires_ms>?) ready,
-        count(*) FILTER(WHERE state='claimed') claimed FROM injections`,
-        )
-        .get(Date.now());
-      return { ok: true, pid: process.pid, mode, projects: store.stats().projects, ...counts };
+      const { policy } = access();
+      const configuredProjects = policy.count;
+      let ready = 0, claimed = 0;
+      for (const project of policy.projects) {
+        const rows = store.query(
+          `SELECT s.agent,s.cwd,i.state FROM injections i JOIN sessions s ON i.session_id=s.id
+           WHERE i.project_id=? AND s.project_id=i.project_id
+           AND (i.state='claimed' OR (i.state='ready' AND i.expires_ms>?))`,
+        ).iterate(project, Date.now());
+        for (const row of rows) {
+          if (policy.match(row.agent as Agent, [row.cwd])?.project.id !== project) continue;
+          if (row.state === 'ready') ready++;
+          else claimed++;
+        }
+      }
+      return {
+        ok: true, pid: process.pid, mode, configuredProjects, ready, claimed,
+        projects: policy.projects.size,
+        hint: configuredProjects ? undefined : 'Run context-agent project add <dir>',
+      };
     }
     if (req.op === 'stop') {
       setImmediate(stop);
       return { stopping: true, pid: process.pid };
     }
-    const { agent, sessionId, cwd } = req;
-    if (
-      req.op !== 'claim' ||
-      (agent !== 'claude' && agent !== 'codex' && agent !== 'antigravity') ||
-      typeof sessionId !== 'string' ||
-      !sessionId
-    )
-      return {};
-    const workspace = agent === 'antigravity' && Array.isArray(req.workspacePaths)
-      ? req.workspacePaths[0]
-      : undefined;
-    const path = cwd || workspace;
-    const activity: Activity = { agent, sessionId, cwd: typeof path === 'string' ? path : undefined };
-    setImmediate(wake, activity);
+    if (req.op !== 'claim') return {};
     try {
-      return claim(store, activity) ?? { body: '' };
+      return claim(store, req, access()) ?? { body: '' };
     } catch {
       return { body: '' };
     }

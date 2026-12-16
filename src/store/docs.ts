@@ -62,7 +62,16 @@ export function readDoc(dir: string, project: string, name: string) {
 }
 
 export function writeDoc(dir: string, project: string, name: string, body: string) {
-  const path = docPath(dir, project, name);
+  atomicWrite(docPath(dir, project, name), body);
+}
+
+export function coldPaths(dir: string, project: string) {
+  const cache = join(root(dir, project), '.cold-start.txt');
+  rejectLink(cache);
+  return { cache, overview: docPath(dir, project, 'OVERVIEW.md') };
+}
+
+export function atomicWrite(path: string, body: string) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const tmp = join(dirname(path), '.' + randomUUID() + '.tmp');
   try {

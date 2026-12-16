@@ -62,3 +62,10 @@
   - **OpenCode**：Push 与 Pull 可统一收口在全局 ESM 插件中（Push 用 `experimental.chat.system.transform`，Pull 直接通过插件 `tool` 接口注册原生工具，也兼容 MCP）。
   - **Antigravity**：Push 待实测验证后用全局 `hooks.json`（`PreInvocation` / `SessionStart`）；Pull 用极薄本地 stdio MCP Server（`~/.gemini/config/mcp_config.json`）。
   - **通用兜底**：同时提供 `context-agent query` CLI 子命令。
+
+---
+
+## D7. 核心 Agent 通用治理基线（Opt-in 白名单 + 冷启动基线 + 无损防膨胀，已定）
+- **显式项目白名单（Opt-in）**：通过 `<dataDir>/config.json`（配合 `project add / list / remove` CLI）明确配置纳入管理的项目路径（支持多目录/worktree）与参与的 Agent 列表；**未配置的项目或未勾选的 Agent 彻底不可见**（不采集、不入库、不烧模型、不注入），保障隐私与额度安全。
+- **冷启动零盲飞**：项目存在 `OVERVIEW.md` 时，后台维护一份项目级冷启动基线；新会话首次触发 `SessionStart` / `PreInvocation` 且 `cwd` 命中已配置项目时，直接 0 等待领取并记防重，无需等到第 2 轮。
+- **`OVERVIEW.md` 无损防膨胀**：不粗暴截断，当 `OVERVIEW.md` 超过约 5,000 字符时，引导 Context Agent 将历史/模块长细节下沉至专题文档，在 `OVERVIEW.md` 中完整保留生效中的核心目标、硬约束与专题索引，确保不牺牲效果。

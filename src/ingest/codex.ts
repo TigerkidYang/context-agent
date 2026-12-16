@@ -106,6 +106,7 @@ export function codex(c: Collector) {
       if (c.stopped) break;
       const native = String(thread.thread_id),
         s = c.session(native);
+      if (!s) continue;
       const pos = (positions[hashKey(native)] ??= { ordinal: -1, updated: -1 });
       const params = incremental ? [native, pos.ordinal, pos.updated] : [native];
       const next = { ...pos };
@@ -147,6 +148,7 @@ export function codex(c: Collector) {
       if (!native) return;
       state.native = native;
       const s = c.session(native, p.cwd);
+      if (!s) return;
       if (p.turn_id) state.turn = string(p.turn_id);
       const turn = state.turn ?? '';
       const send = (key: unknown, input: Input, source: SourceRef = ref, only = false) =>

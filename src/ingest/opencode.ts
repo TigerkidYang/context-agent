@@ -36,6 +36,7 @@ export function opencode(c: Collector) {
       }
       const s = c.session(String(p.session_id)),
         mid = String(p.message_id);
+      if (!s) continue;
       let input: Input = index();
       if (b.type === 'text' && !b.synthetic && !b.ignored) {
         if (m.role === 'user') input = user(string(b.text));

@@ -406,3 +406,20 @@ test('a new ready brief invalidates its predecessor atomically', async (t) => {
     ['invalidated', 'ready'],
   );
 });
+
+test('curate keeps the full overview and adds lossless guidance only above 5000 characters', async t => {
+  const { s, emit } = fixture(t);
+  const guidance = '注意：当前 OVERVIEW.md 已超过 5,000 字符。请将详细调研数据、历史演进过程和模块长细节迁移整理到独立的专题文档（如 decisions.md、api.md、design.md、pitfalls.md 等），同时在 OVERVIEW.md 中完整保留仍在生效的项目目标、所有已拍板硬约束/接口契约要点以及清晰的专题文档导航，确保零信息丢失。';
+  for (const n of [4999, 5000, 5001]) {
+    const overview = '甲'.repeat(n - 1) + '末';
+    writeDoc(s.dir, project, 'OVERVIEW.md', overview);
+    let request;
+    const runner = new Runner({ async generate(req) {
+      request = req;
+      return { text: '', toolCalls: [], latencyMs: 0 };
+    } });
+    await curateTurn(s, runner, [emit('A', n, 'review')]);
+    assert.equal(request.system.includes(guidance), n > 5000);
+    assert.equal(JSON.parse(request.messages[0].content).overview, overview);
+  }
+});

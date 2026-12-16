@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { roots } from '../platform/paths.js';
 import type { Store } from '../store/db.js';
 import type { Agent, UnifiedEvent } from '../model/types.js';
+import type { Policy } from '../store/config.js';
 import { checks, sync } from './sync.js';
 import { walk } from './io.js';
 
@@ -12,11 +13,12 @@ function stamp(path: string) {
   return stat ? [stat.ino, stat.mtimeMs, stat.size].join(':') : '';
 }
 
-export function watcher(store: Store, agents: Agent[], notify: (event: UnifiedEvent) => void) {
+export function watcher(store: Store, policy: Policy, notify: (event: UnifiedEvent) => void) {
   const hosts = roots();
+  const denied = new Set<string>();
   const signatures = new Map<Agent, Map<string, string>>();
   return () => {
-    for (const agent of agents) {
+    for (const agent of policy.agents) {
       const seen = signatures.get(agent) ?? new Map<string, string>();
       const root = hosts[agent];
       const next = new Map<string, string>();
@@ -51,8 +53,9 @@ export function watcher(store: Store, agents: Agent[], notify: (event: UnifiedEv
         continue;
       }
       const after = store.maxSeq();
-      const stats = sync(store, { agents: [agent], hosts, changed })[agent];
-      for (const event of store.events({ after })) notify(event);
+      const initial = !signatures.has(agent);
+      const stats = sync(store, { agents: [agent], hosts, changed, policy, denied, full: initial })[agent];
+      if (!initial) for (const event of store.events({ after })) notify(event);
       if (!stats.errors) signatures.set(agent, next);
     }
   };

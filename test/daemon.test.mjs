@@ -77,15 +77,32 @@ function fixture(t) {
       rmSync(root, { recursive: true, force: true, maxRetries: 5 });
     }
   });
-  async function start(mock = false) {
+  async function start(mock = false, configured = true, probe = false) {
+    if (configured) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'config.json'), JSON.stringify({ projects: [
+        { name: 'A', paths: [cwd], agents: ['claude', 'codex', 'antigravity', 'opencode'] },
+      ] }));
+    }
     codex({ id: 'b', cwd }, 'session_meta');
     codex({ type: 'user_message', message: '实现缓存', turn_id: 'B' }, 'event_msg');
     child = spawn(
       process.execPath,
-      ['dist/cli.js', 'start', ...args, '--poll-ms', '60', ...(mock ? ['--provider', 'mock'] : [])],
+      probe ? ['--input-type=module', '--eval', `
+        import { daemon } from './dist/daemon.js';
+        import { appendFileSync } from 'node:fs';
+        import { join } from 'node:path';
+        const dir = process.argv[1];
+        await daemon(dir, ['claude','codex'], 60, {
+          async generate() {
+            appendFileSync(join(dir, 'calls'), '1');
+            return { text: '', toolCalls: [], latencyMs: 0 };
+          }
+        });
+      `, dir] : ['dist/cli.js', 'start', ...args, '--poll-ms', '60', ...(mock ? ['--provider', 'mock'] : [])],
       { env, stdio: ['ignore', 'ignore', 'inherit'] },
     );
-    await until(async () => (await ipc({ op: 'ping' }))?.projects);
+    await until(async () => (await ipc({ op: 'ping' }))?.ok);
     store = new Store(dir);
     return store;
   }
@@ -117,6 +134,7 @@ function antigravity(t) {
       });
     const elapsed = performance.now() - start;
     assert.equal(result.status, 0, result.stderr);
+    if (body === true) return JSON.parse(result.stdout).injectSteps[0].systemMessage.systemMessage;
     if (!body) {
       assert.equal(result.stdout.trim(), '{}');
       assert.ok(elapsed < 150, String(elapsed));
@@ -162,18 +180,17 @@ test('Antigravity claims once and filters system, explicit user and unframed gen
 });
 
 test('Antigravity cold start prepares an existing decision without a transcript or new events', async (t) => {
-  const { start, invoke, dir } = antigravity(t);
+  const { start, invoke, dir, append } = antigravity(t);
   const store = await start(true);
   const { project_id } = store.query("SELECT project_id FROM sessions WHERE agent='codex'").get();
   const fact = '决定统一使用 SQLite';
   writeFileSync(join(dir, 'projects', project_id, 'OVERVIEW.md'), '# 项目总览\n- ' + fact);
-  invoke('SessionStart');
-  const packet = await until(() => store.query(
-    "SELECT body FROM injections JOIN sessions ON sessions.id=session_id WHERE agent='antigravity' AND state='ready'",
-  ).get());
-  assert.ok(packet.body.includes(fact));
-  invoke('PreInvocation', packet.body);
+  const body = invoke('SessionStart', true);
+  assert.ok(body.startsWith('[CA id=') && body.includes(fact));
   invoke('PreInvocation');
+  append('SYSTEM_MESSAGE', body);
+  await until(() => store.query("SELECT id FROM injections WHERE state='echoed'").get());
+  assert.equal(store.query('SELECT count(*) n FROM injections').get().n, 1);
 });
 
 test('live Claude decision reaches active Antigravity once without a feedback loop', async (t) => {
@@ -395,4 +412,114 @@ test('CLI prints absolute hook paths without installing and stops via authentica
   assert.equal((await cli('status')).running, true);
   assert.equal((await cli('stop')).stopped, true);
   assert.equal((await cli('status')).running, false);
+});
+
+test('project CLI hot reloads opt-in, binds multiple roots and blocks unrelated activity', async t => {
+  const { dir, cwd, env, start, ipc, claude } = fixture(t);
+  function cli(...args) {
+    const result = spawnSync(process.execPath, ['dist/cli.js', 'project', ...args, '--data-dir', dir],
+      { env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).projects;
+  }
+  const extra = cwd + '-worktree';
+  const other = cwd + '-other';
+  mkdirSync(extra);
+  mkdirSync(other);
+  const fact = '决定必须保留事务';
+  claude({ cwd: extra, uuid: 'a', message: { role: 'user', content: fact } });
+  claude({ cwd: other, sessionId: 'other', uuid: 'other', message: { role: 'user', content: 'private' } });
+  mkdirSync(env.ANTIGRAVITY_HOME, { recursive: true });
+  const host = new DatabaseSync(join(env.ANTIGRAVITY_HOME, 'conversation_summaries.db'));
+  host.exec('CREATE TABLE conversation_summaries(conversation_id TEXT,workspace_uris TEXT,status TEXT)');
+  host.prepare('INSERT INTO conversation_summaries VALUES(?,?,?)').run('blocked', JSON.stringify([cwd]), 'RUNNING');
+  host.close();
+  const store = await start(true, false);
+  const ping = () => ipc({ op: 'ping' });
+  const claim = (agent, path, sessionId = 'fresh') =>
+    ipc({ op: 'claim', agent, sessionId, cwd: path, eventName: 'SessionStart' });
+  assert.equal((await ping()).configuredProjects, 0);
+  assert.match((await ping()).hint, /project add/);
+  assert.deepEqual(await claim('claude', cwd), { body: '' });
+  assert.equal(store.query('SELECT count(*) n FROM sources').get().n, 0);
+  assert.equal(store.stats().sessions, 0);
+  const [entry] = cli('add', cwd, '--name', 'A', '--path', extra, '--agents', 'claude,codex');
+  assert.equal(entry.paths.length, 2);
+  assert.deepEqual(entry.agents, ['claude', 'codex']);
+  assert.deepEqual(cli('add', extra, '--name', 'A'), [entry]);
+  assert.deepEqual(cli('list'), [entry]);
+  await until(() => store.stats().events === 2);
+  assert.equal(store.stats().projects, 1);
+  assert.equal(store.stats().sessions, 2);
+  assert.equal(store.query("SELECT count(*) n FROM sources WHERE agent='antigravity'").get().n, 0);
+  assert.deepEqual(store.events().map(e => e.agent).sort(), ['claude', 'codex']);
+  const id = store.events()[0].projectId;
+  await sleep(2300);
+  const overview = join(dir, 'projects', id, 'OVERVIEW.md');
+  assert.equal(existsSync(overview), false);
+  writeFileSync(overview, fact);
+  assert.deepEqual(await claim('antigravity', cwd), { body: '' });
+  assert.deepEqual(await claim('claude', other, 'a'), { body: '' });
+  assert.deepEqual(await claim('claude', other), { body: '' });
+  assert.equal(store.stats().sessions, 2);
+  assert.ok((await claim('claude', extra)).body.includes(fact));
+  assert.deepEqual(cli('remove', extra), []);
+  assert.deepEqual(await claim('codex', cwd), { body: '' });
+  const removed = await ping();
+  assert.equal(removed.configuredProjects, 0);
+  assert.equal(removed.projects, 0);
+  assert.equal(removed.claimed, 0);
+  assert.equal(cli('add', cwd, '--name', 'A')[0].agents.length, 4);
+  assert.deepEqual(cli('remove', 'A'), []);
+});
+
+test('new Claude session gets Codex overview on first concurrent claim and echoes once', async t => {
+  const { cwd, start, ipc, codex, claude, dir } = fixture(t);
+  const store = await start(true);
+  const fact = '决定必须统一使用 SQLite';
+  codex({ type: 'user_message', message: fact, turn_id: 'new' }, 'event_msg');
+  const project = store.events()[0].projectId;
+  await until(() => existsSync(join(dir, 'projects', project, '.cold-start.txt')));
+  const req = { op: 'claim', agent: 'claude', cwd, sessionId: 'a', eventName: 'SessionStart' };
+  const replies = await Promise.all([ipc(req), ipc(req), ipc(req)]);
+  const packets = replies.filter(r => r.body);
+  assert.equal(packets.length, 1);
+  const [{ body, id, fingerprint }] = packets;
+  assert.ok(body.startsWith('[CA id=' + id + ' fp=' + fingerprint + ']'));
+  assert.ok(body.includes(fact));
+  assert.deepEqual(await ipc({ ...req, eventName: 'UserPromptSubmit' }), { body: '' });
+  claude({ uuid: 'echo', attachment: { type: 'hook_additional_context', content: body } });
+  await until(() => store.query("SELECT id FROM injections WHERE state='echoed' AND id=?").get(id));
+});
+
+test('policy respects Windows namespace, POSIX boundaries and nested agent restrictions', async () => {
+  const { policy } = await import('../dist/store/config.js');
+  const rules = policy({ projects: [
+    { name: 'windows', paths: ['C:/ca-fixture/Repo'], agents: ['claude'] },
+    { name: 'posix', paths: ['/Users/ca-fixture/repo'], agents: ['claude'] },
+    { name: 'nested', paths: ['/Users/ca-fixture/repo/private'], agents: ['codex'] },
+  ] }, ['claude', 'codex']);
+  assert.ok(rules.match('claude', [String.raw`\\?\c:\CA-Fixture\REPO\src`]));
+  assert.ok(rules.match('claude', ['file:///Users/ca-fixture/repo/src']));
+  assert.equal(rules.match('claude', ['/Users/ca-fixture/repo-old']), undefined);
+  assert.equal(rules.match('claude', ['/Users/ca-fixture/repo/../other']), undefined);
+  assert.equal(rules.match('claude', ['/Users/ca-fixture/repo/private']), undefined);
+  assert.ok(rules.match('codex', ['/other', '/Users/ca-fixture/repo/private']));
+});
+
+test('initial scan and revoked queued work make zero model calls', async t => {
+  const { dir, start, claude, ipc } = fixture(t);
+  const calls = join(dir, 'calls');
+  const send = uuid => claude({ uuid, message: { role: 'user', content: '决定必须保留 ' + uuid } });
+  send('history');
+  const store = await start(false, true, true);
+  assert.equal(store.stats().events, 2);
+  await sleep(2300);
+  assert.equal(existsSync(calls), false);
+  send('pending');
+  await until(() => store.stats().events === 3);
+  writeFileSync(join(dir, 'config.json'), '{"projects":[]}');
+  await sleep(2300);
+  assert.equal(existsSync(calls), false);
+  assert.equal((await ipc({ op: 'ping' })).configuredProjects, 0);
 });

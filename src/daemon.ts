@@ -1,14 +1,14 @@
 import { chmodSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, linkSync } from 'node:fs';
 import { join } from 'node:path';
-import { safeDir, rejectLink, roots } from './platform/paths.js';
+import { safeDir, rejectLink } from './platform/paths.js';
 import { Store } from './store/db.js';
-import { serve, type Activity } from './delivery/server.js';
+import { serve } from './delivery/server.js';
 import { watcher } from './ingest/watcher.js';
-import { Collector } from './ingest/collector.js';
+import { policy, readConfig, type AppConfig, type Policy } from './store/config.js';
 import { digest } from './ingest/digest.js';
 import { Runner, human, readable, time } from './agent/runner.js';
 import { curateTurn } from './agent/curate.js';
-import { briefSession } from './agent/inject.js';
+import { briefSession, coldStarts } from './agent/inject.js';
 import type { ModelProvider } from './agent/provider.js';
 import type { Agent, UnifiedEvent } from './model/types.js';
 
@@ -43,7 +43,29 @@ function lock(dir: string) {
 }
 
 const windowMs = 30 * 60_000;
-function scheduler(store: Store, runner: Runner, signal: AbortSignal) {
+function scheduler(
+  store: Store,
+  provider: ModelProvider,
+  signal: AbortSignal,
+  access: Policy,
+  refresh: () => void,
+) {
+  function allowed(projectId: string, id: string) {
+    const row = store.query('SELECT agent,cwd FROM sessions WHERE id=? AND project_id=?').get(id, projectId);
+    return !!row && access.match(row.agent as Agent, [row.cwd])?.project.id === projectId;
+  }
+  // A revocation can land during debounce, a provider request or retry backoff,
+  // even when the configured poll interval is longer than the task.
+  const runner = new Runner({
+    async generate(request) {
+      refresh();
+      signal.throwIfAborted();
+      const reply = await provider.generate(request);
+      refresh();
+      signal.throwIfAborted();
+      return reply;
+    },
+  }, allowed);
   type Batch = { events: UnifiedEvent[]; fresh: Set<string>; due: number; first: number };
   const pending = new Map<string, Batch>();
   const active = new Map<string, number>();
@@ -56,6 +78,7 @@ function scheduler(store: Store, runner: Runner, signal: AbortSignal) {
     const maxSeq = store.maxSeq();
     const updated = new Set(batch.events.map((e) => e.id));
     for (const session of new Set(batch.events.map((e) => e.sessionId))) {
+      if (!allowed(projectId, session)) continue;
       const events = store.events({ project: projectId, session }).filter(readable);
       const lookup = new Map(events.map((e) => [e.id, e]));
       for (const turn of digest(events)) {
@@ -73,12 +96,13 @@ function scheduler(store: Store, runner: Runner, signal: AbortSignal) {
     const targets = store
       .query(
         `SELECT id FROM sessions WHERE project_id=? AND lane='main'
-      AND agent IN ('claude','codex','antigravity') AND last_event_ms>=?`,
+      AND last_event_ms>=?`,
       )
       .all(projectId, Date.now() - windowMs);
     for (const target of targets) {
       if (signal.aborted) return;
       const sessionId = String(target.id);
+      if (!allowed(projectId, sessionId)) continue;
       const paths = [...changed].filter(([id]) => id !== sessionId).flatMap(([, paths]) => paths);
       if (!paths.length && (!batch.fresh.has(sessionId) || changed.has(sessionId))) continue;
       await briefSession(
@@ -109,21 +133,20 @@ function scheduler(store: Store, runner: Runner, signal: AbortSignal) {
       Math.max(0, batch.due - Date.now()),
     );
   }
-  function enqueue(project: string, session: string, event?: UnifiedEvent) {
+  function enqueue(project: string, session: string, event: UnifiedEvent) {
     const now = Date.now();
     const fresh = (active.get(session) ?? 0) < now - windowMs;
     if (fresh) prompted.delete(session);
-    const firstPrompt = event && human(event) && !prompted.has(session);
+    const firstPrompt = human(event) && !prompted.has(session);
     if (firstPrompt) prompted.add(session);
     active.set(session, now);
-    if (!fresh && !event) return;
     const batch = pending.get(project) ?? {
       events: [],
       fresh: new Set<string>(),
       due: 0,
       first: now,
     };
-    if (event) batch.events.push(event);
+    batch.events.push(event);
     if (fresh || firstPrompt) batch.fresh.add(session);
     batch.due = Math.min(now + 2000, batch.first + 5000);
     pending.set(project, batch);
@@ -134,7 +157,6 @@ function scheduler(store: Store, runner: Runner, signal: AbortSignal) {
       if (e.projectId && readable(e) && time(e) >= Date.now() - windowMs)
         enqueue(e.projectId, e.sessionId, e);
     },
-    enqueue,
     close() {
       clearTimeout(timer);
       return running;
@@ -149,35 +171,58 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
   try {
     const db = (store = new Store(dir));
     const controller = new AbortController();
-    const queue = provider && scheduler(db, new Runner(provider), controller.signal);
-    function wake(req: Activity) {
-      if (controller.signal.aborted || !agents.includes(req.agent)) return;
-      try {
-        let row = db
-          .query("SELECT id,project_id FROM sessions WHERE agent=? AND native_id=? AND lane='main'")
-          .get(req.agent, req.sessionId);
-        if (!row?.project_id && req.cwd) {
-          const collector = new Collector(db, req.agent, roots()[req.agent], Infinity, false);
-          const s = collector.session(req.sessionId, req.cwd);
-          db.query("UPDATE sessions SET last_event_ms=?,activity='active' WHERE id=?").run(
-            Date.now(),
-            s.id,
-          );
-          row = { id: s.id, project_id: s.projectId };
-        }
-        if (row?.project_id) queue?.enqueue(String(row.project_id), String(row.id));
-      } catch {
-        console.error('Activity registration failed');
+    const cold = coldStarts(dir);
+    let version = '';
+    let current = policy({ projects: [] }, []);
+    let scan: (() => void) | undefined;
+    let worker = new AbortController();
+    let queue: ReturnType<typeof scheduler> | undefined;
+    const draining = new Set<Promise<void>>();
+    function reset() {
+      worker.abort();
+      const pending = queue?.close();
+      if (pending) {
+        draining.add(pending);
+        pending.finally(() => draining.delete(pending));
       }
+      queue = undefined;
+      scan = undefined;
+      current = policy({ projects: [] }, []);
     }
-    const scan = watcher(db, agents, (e) => queue?.event(e));
+    function refresh() {
+      let config: AppConfig;
+      try {
+        config = readConfig(dir);
+      } catch {
+        config = { projects: [] };
+      }
+      const next = JSON.stringify(config);
+      if (version !== next) {
+        reset();
+        try {
+          current = policy(config, agents);
+        } catch {
+          // Unresolvable roots must never restore the previous permissions.
+          version = '';
+          return { policy: current, cold };
+        }
+        worker = new AbortController();
+        if (provider && current.agents.length)
+          queue = scheduler(db, provider, worker.signal, current, refresh);
+        scan = watcher(db, current, e => queue?.event(e));
+        version = next;
+      }
+      return { policy: current, cold };
+    }
     const stop = () => controller.abort();
-    const close = await serve(db, wake, stop, provider ? 'inference' : 'collect');
+    const close = await serve(db, refresh, stop, provider ? 'inference' : 'collect');
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     function tick() {
       try {
-        scan();
+        refresh();
+        scan?.();
+        for (const project of current.projects) cold(project);
       } catch {
         console.error('Source poll failed');
       }
@@ -190,7 +235,8 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
         controller.signal.addEventListener('abort', () => resolve()),
       );
     clearInterval(timer);
-    await Promise.all([close(), queue?.close()]);
+    reset();
+    await Promise.all([close(), ...draining]);
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
     return { stopped: true };

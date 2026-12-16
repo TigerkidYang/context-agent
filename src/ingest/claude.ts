@@ -33,6 +33,7 @@ export function claude(c: Collector) {
         string(r.agentId) ||
         (side ? file.replace(/^agent-/, '') : r.isSidechain ? 'sidechain' : state.lane || 'main'));
       const s = c.session(native, r.cwd, lane, lane === 'main' ? {} : { parentSessionId: c.id(native) });
+      if (!s) return;
       const key = string(r.uuid) || [ref.sourceId, offset];
       if (injected || compact || r.isMeta || r.isCompactSummary) {
         c.emit(

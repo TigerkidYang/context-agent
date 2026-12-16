@@ -94,7 +94,8 @@ const definitions: Tool[] = [
 ];
 const count = (value: unknown, fallback: number) => Math.min(10, Math.max(1, Number(value ?? fallback)));
 
-function search(store: Store, s: Scope, query: string, limit: number) {
+function search(store: Store, s: Scope, query: string, limit: number,
+  canRead: (project: string, session: string) => boolean) {
   const rows = store
     .query(
       `SELECT id,session_id, coalesce(occurred_ms,observed_ms) AS at,text,
@@ -106,20 +107,25 @@ function search(store: Store, s: Scope, query: string, limit: number) {
     ORDER BY at DESC,seq DESC LIMIT ?`,
     )
     .all(s.projectId, s.maxSeq, s.asOfMs, query, query, limit);
-  return rows.map(({ text, files, ...row }) => {
+  return rows.filter(row => canRead(s.projectId, String(row.session_id))).map(({ text, files, ...row }) => {
     const body = String(text ?? ''),
       start = Math.max(0, body.toLowerCase().indexOf(query.toLowerCase()) - 160);
     return { ...row, text: body.slice(start, start + 500), files: JSON.parse(String(files)) };
   });
 }
 
+export function frame(projectId: string, sessionId: string, content: string, detail = content) {
+  const fingerprint = hashKey(content.replace(/\s+/g, ' ').trim());
+  const id = hashKey(projectId, sessionId, fingerprint);
+  const body = '[CA id=' + id + ' fp=' + fingerprint + ']\n' + detail + '\n[/CA]';
+  return { id, fingerprint, body };
+}
+
 function save(store: Store, s: Scope, content: string, source: string) {
   const { sessionId, projectId, asOfMs } = s;
   const detail = content + '\n来源：' + source;
   if ([...detail].length > 500 || /\[\/?CA\b/i.test(detail)) throw Error();
-  const fp = hashKey(content.replace(/\s+/g, ' ').trim());
-  const id = hashKey(projectId, sessionId, fp);
-  const body = '[CA id=' + id + ' fp=' + fp + ']\n' + detail + '\n[/CA]';
+  const { id, fingerprint: fp, body } = frame(projectId, sessionId, content, detail);
   return store.transaction(() => {
     const result = store
       .query(
@@ -150,7 +156,10 @@ export class Runner {
     estimated: 0,
     failures: 0,
   };
-  constructor(private provider: ModelProvider) {}
+  constructor(
+    private provider: ModelProvider,
+    private canRead: (project: string, session: string) => boolean = () => true,
+  ) {}
   async run(
     store: Store,
     s: Scope,
@@ -158,6 +167,7 @@ export class Runner {
     system: string,
     context: Record<string, unknown>,
     signal?: AbortSignal,
+    guidance?: (overview: string) => string,
   ) {
     const brief = task === 'brief',
       budget = brief ? 3 : 4;
@@ -166,6 +176,8 @@ export class Runner {
       written: string[] = [];
     let saved: ReturnType<typeof save>;
     const overview = readDoc(store.dir, s.projectId, 'OVERVIEW.md') ?? '';
+    const instruction = guidance?.(overview);
+    if (instruction) system += '\n' + instruction;
     if (brief && !overview && !(Array.isArray(context.changed) && context.changed.length))
       return { trace, written, saved };
     const paths = listDocs(store.dir, s.projectId).map((d) => d.path);
@@ -173,12 +185,13 @@ export class Runner {
     const messages: Message[] = [
       {
         role: 'user',
-        content: JSON.stringify({ ...context, overview: clip(overview), docs }, (_, value) =>
+        content: JSON.stringify({ ...context, overview: brief ? clip(overview) : overview, docs }, (_, value) =>
           typeof value === 'string' ? redact(value, Infinity) : value,
         ),
       },
     ];
 
+    const canRead = this.canRead;
     function execute({ name, args }: ToolCall) {
       const tool = tools.find((t) => t.name === name);
       if (
@@ -201,8 +214,9 @@ export class Runner {
           return 'ok';
         }
         case 'search_history':
-          return JSON.stringify(search(store, s, String(args.query), count(args.limit, 5)));
+          return JSON.stringify(search(store, s, String(args.query), count(args.limit, 5), canRead));
         case 'read_session':
+          if (!canRead(s.projectId, String(args.session_id))) throw Error();
           return JSON.stringify(recentTurns(store, s, String(args.session_id), count(args.last_n_turns, 3)));
         case 'save_brief':
           if (args.target_session_id !== s.sessionId) throw Error();

@@ -16,6 +16,8 @@ export const agents = Object.keys(adapters) as Agent[];
 export function sync(
   store: Store,
   options: {
+    denied?: Set<string>;
+    policy?: import('../store/config.js').Policy;
     agents?: Agent[];
     changed?: Set<string>;
     limit?: number;
@@ -34,6 +36,8 @@ export function sync(
         options.limit ?? Infinity,
         !!options.full,
         options.changed,
+        options.policy,
+        options.denied,
       );
       store.transaction(() => {
         if (!existsSync(c.root)) c.stats.missing++;

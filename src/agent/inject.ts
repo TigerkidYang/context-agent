@@ -1,6 +1,8 @@
 import type { Store } from '../store/db.js';
-import { readDoc } from '../store/docs.js';
-import { Runner, clip, recentTurns, type Scope } from './runner.js';
+import { readFileSync, rmSync, statSync } from 'node:fs';
+import { redact } from '../ingest/io.js';
+import { atomicWrite, coldPaths, readDoc } from '../store/docs.js';
+import { Runner, clip, frame, recentTurns, type Scope } from './runner.js';
 
 const system = `你是后台运行的跨会话上下文路由 Agent（Context Agent），不是前台聊天机器人。
 绝对不要回答目标会话里的用户问题！你的唯一职责是判断：结合项目记忆（overview 与其他会话刚更新的 changed 文档）和目标会话（sessionId）当前正在做的事（recent），是否需要调用 save_brief 工具为它准备一段背景简报。
@@ -48,4 +50,38 @@ export async function briefSession(
     signal,
   );
   return { action: result.saved ? 'send' : 'silent', ...result.saved, trace: result.trace };
+}
+
+// Precompute on startup and document changes. A claim can also see an external edit
+// made between polls, without waiting for a model or a transcript.
+export function coldStarts(dir: string) {
+  const entries = new Map<string, { stamp: string; content: string }>();
+  return (project: string) => {
+    const { overview, cache } = coldPaths(dir, project);
+    const stat = statSync(overview, { bigint: true, throwIfNoEntry: false });
+    const stamp = stat ? [stat.ino, stat.mtimeNs, stat.size].join(':') : '';
+    const old = entries.get(project);
+    if (old?.stamp === stamp) return old.content;
+    const text = stat ? redact(readFileSync(overview, 'utf8'), Infinity).trim() : '';
+    const content = [...text.replace(/\[\/?CA\b/gi, '［CA').replace(/\n{3,}/g, '\n\n')]
+      .slice(0, 450).join('');
+    if (content) atomicWrite(cache, frame(project, 'cold-start', content).body);
+    else rmSync(cache, { force: true });
+    entries.set(project, { stamp, content });
+    return content;
+  };
+}
+
+// Called inside the same transaction as session registration and ready delivery.
+export function claimCold(store: Store, project: string, session: string, content: string, now: number) {
+  if (!content) return;
+  const { id, fingerprint, body } = frame(project, session, content);
+  return store.query(
+    `INSERT INTO injections
+       SELECT ?,project_id,id,epoch,'claimed',?,?,?,?,?,? FROM sessions
+       WHERE id=? AND project_id=? AND NOT EXISTS (
+         SELECT 1 FROM injections WHERE session_id=? AND project_id=? AND state IN ('claimed','echoed'))
+       ON CONFLICT(id) DO NOTHING RETURNING body,id,fingerprint`,
+  ).get(id, fingerprint, JSON.stringify([fingerprint]), body, now, now + 3600000, now,
+    session, project, session, project);
 }

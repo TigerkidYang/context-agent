@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join, resolve } from 'node:path';
 import { defaultDir } from './platform/paths.js';
+import { projectCommand } from './store/config.js';
 import { Store } from './store/db.js';
 import { agents, doctor, sync } from './ingest/sync.js';
 import { digest } from './ingest/digest.js';
@@ -19,6 +20,9 @@ async function main() {
     allowPositionals: true,
     options: {
       'data-dir': { type: 'string', default: defaultDir },
+      agents: { type: 'string' },
+      name: { type: 'string' },
+      path: { type: 'string', multiple: true },
       agent: { type: 'string', multiple: true },
       'poll-ms': { type: 'string' },
       limit: { type: 'string' },
@@ -35,6 +39,7 @@ async function main() {
   });
   const [cmd] = positionals,
     dir = v['data-dir'];
+  if (cmd === 'project' && dir) return projectCommand(dir, positionals[1], positionals.slice(2), v);
   const selected = [...new Set(v.agent?.flatMap((a) => a.split(',')) ?? agents)] as Agent[];
   const limit = Number(v.limit ?? (cmd === 'inspect' ? 20 : Number.MAX_SAFE_INTEGER));
   if (
@@ -88,7 +93,7 @@ async function main() {
         if (!(error instanceof Error && error.message === 'Missing provider credential')) throw error;
       }
     }
-    return daemon(dir, v.agent ? selected : ['claude', 'codex', 'antigravity'], poll, provider);
+    return daemon(dir, selected, poll, provider);
   }
   if (cmd === 'replay') {
     if (!v.project) throw Error('usage');
@@ -148,7 +153,7 @@ try {
     e instanceof Error && safeMessages.includes(e.message)
       ? e.message
       : e instanceof Error && (e.message === 'usage' || e instanceof TypeError)
-        ? 'context-agent start|stop|status|hooks-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N]\ncontext-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
+        ? 'context-agent project add DIR [--path DIR] [--agents LIST] [--name NAME] | list | remove NAME_OR_PATH [--data-dir DIR]\ncontext-agent start|stop|status|hooks-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N]\ncontext-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
         : 'Operation failed. Check data directory, permissions and source availability.',
   );
   process.exitCode = 1;

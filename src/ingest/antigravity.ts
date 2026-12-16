@@ -73,6 +73,7 @@ export function antigravity(c: Collector) {
     if (c.changed && !c.changed.has(path)) continue;
     if (!existsSync(path) && !c.sessions.has(c.id(id))) continue;
     const s = c.session(id);
+    if (!s) continue;
     let last = Number(c.store.cursor(hashKey(c.agent, normalizePath(path))).state?.last ?? -1);
     const scan = () =>
       c.json(path, (r, ref, state, offset) => {
