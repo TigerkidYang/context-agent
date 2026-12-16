@@ -112,6 +112,7 @@ export function docExcerpt(text: string, limit: number) {
       section = importance(line);
       continue;
     }
+    if (/^(?:(?:[-*+]|\d+[.)])\s+)?(?:\*\*)?(?:文档索引|doc(?:umentation)?\s+index\b)/i.test(line)) continue;
     const plain = line.replace(/!?\[[^\]]*\]\([^)]+\)|https?:\/\/\S+/gi, '')
       .replace(/^(?:[-*+]|\d+[.)])\s*/, '').trim();
     if (!/[\p{L}\p{N}]/u.test(plain)) continue;

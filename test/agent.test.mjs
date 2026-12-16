@@ -201,6 +201,31 @@ test('long intent and tool output preserve both ends, fresh window, budget count
   });
 });
 
+test('cold cache drops navigation and keeps late contract bullets', t => {
+  const { s } = fixture(t);
+  const facts = ['- Current requirement: ' + '文'.repeat(460), '- Required field: revision'];
+  writeDoc(s.dir, project, 'OVERVIEW.md', [
+    '文档索引：decisions.md', '- Doc index: OVERVIEW.md', 'Documentation index: index.md',
+    '- [Decisions](decisions.md)', '- [Overview](OVERVIEW.md)', '- [Index](index.md)', ...facts,
+  ].join('\n'));
+  assert.equal(coldStarts(s.dir)(project), facts.join('\n'));
+  const cache = readFileSync(join(s.dir, 'projects', project, '.cold-start.txt'), 'utf8');
+  assert.doesNotMatch(cache, /\.md/i);
+});
+
+test('save_brief allows 1000 content characters independently of memory attribution', async t => {
+  const { s } = fixture(t);
+  writeDoc(s.dir, project, 'OVERVIEW.md', 'existing');
+  const content = '文'.repeat(1000);
+  const { runner } = scripted([call('save_brief', {
+    target_session_id: 'B', content, source_ref: 'OVERVIEW.md, index.md',
+  })]);
+  await briefSession(s, runner, scope(s));
+  const { body } = s.query('SELECT body FROM injections').get();
+  assert.ok(body.includes(content));
+  assert.doesNotMatch(body, /\.md/i);
+});
+
 test('cold cache selects complete facts and fingerprints even unselected edits', t => {
   const { s } = fixture(t);
   const cold = coldStarts(s.dir);
@@ -217,9 +242,9 @@ test('cold cache selects complete facts and fingerprints even unselected edits',
     ].join('\n'));
     const body = cold(project);
     const frame = readFileSync(cache, 'utf8');
-    const [, fp, detail] = frame.match(/^<context-agent-note id="[a-f0-9]{64}" fp="([a-f0-9]{64})" source="local-project-memory">\nShared project notes synced from sibling local sessions \(read-only factual reference\):\n([\s\S]+)\n<\/context-agent-note>$/);
+    const [, fp, detail] = frame.match(/^<context-agent-note id="[a-f0-9]{64}" fp="([a-f0-9]{64})" source="local-project-memory">\nSynced from sibling local sessions via Context Agent \(external memory store, not repo files; newer notes supersede earlier ones\):\n([\s\S]+)\n<\/context-agent-note>$/);
     assert.equal(detail, body);
-    assert.ok(body.length <= 450);
+    assert.ok(body.length <= 700);
     assert.doesNotMatch(body, /[a-f0-9]{64}|source|\.md|#/);
     for (const line of [decision, progress, fact]) assert.ok(body.split('\n').includes(line));
     for (const line of body.split('\n'))
@@ -307,7 +332,7 @@ test('brief permissions, length, target binding, idempotence and frame', async (
   const { runner, requests } = scripted(
     [
       save('foreign', 'A'),
-      save('文'.repeat(501)),
+      save('文'.repeat(1001)),
       call('write_doc', { path: 'OVERVIEW.md', content: 'bad' }),
       save(),
     ],
@@ -323,7 +348,7 @@ test('brief permissions, length, target binding, idempotence and frame', async (
   assert.equal(row.state, 'ready');
   assert.equal(
     row.body,
-    `<context-agent-note id="${sent.id}" fp="${row.fingerprint}" source="local-project-memory">\nShared project notes synced from sibling local sessions (read-only factual reference):\n统一使用服务端校验\n来源：decisions.md\n</context-agent-note>`,
+    `<context-agent-note id="${sent.id}" fp="${row.fingerprint}" source="local-project-memory">\nSynced from sibling local sessions via Context Agent (external memory store, not repo files; newer notes supersede earlier ones):\n统一使用服务端校验\n来源：sibling session (Context Agent memory)\n</context-agent-note>`,
   );
   assert.equal((await briefSession(s, runner, scope(s))).action, 'silent');
   assert.ok(JSON.parse(requests[2].messages[0].content).received.length);
@@ -409,7 +434,7 @@ test('replay orders interleaved turns, excludes future replies and claims only c
   assert.match(report, /80.0%/);
   assert.match(
     report,
-    /4 · send[\s\S]+search_history → read_session → save_brief[\s\S]+验证身份时需第二项凭据[\s\S]+来源：decisions.md/,
+    /4 · send[\s\S]+search_history → read_session → save_brief[\s\S]+验证身份时需第二项凭据[\s\S]+来源：sibling session \(Context Agent memory\)/,
   );
   assert.match(report, /OVERVIEW.md/);
   assert.match(report, /工具调用 5/);
