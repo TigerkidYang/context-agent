@@ -56,7 +56,7 @@ function fixture(t) {
       env,
       input: JSON.stringify({ session_id: 'b', cwd, hook_event_name: 'UserPromptSubmit' }),
       encoding: 'utf8',
-      timeout: 2000,
+      timeout: 10000,
     });
   let child, store;
   async function stop() {
@@ -402,7 +402,7 @@ test('CLI prints absolute hook paths without installing and stops via authentica
   }
   const config = await cli('hooks-config', '--agent', 'antigravity');
   const command = config['context-agent'].SessionStart[0].hooks[0].command;
-  const rules = [{ hooks: [{ type: 'command', command, timeout: 5 }] }];
+  const rules = [{ hooks: [{ type: 'command', command, timeout: 10 }] }];
   assert.deepEqual(config, { 'context-agent': { SessionStart: rules, PreInvocation: rules } });
   for (const part of [process.execPath, resolve('dist/entry/hook.js'), '--agent antigravity', dir])
     assert.ok(command.includes(part));
@@ -509,6 +509,42 @@ test('policy respects Windows namespace, POSIX boundaries and nested agent restr
   assert.ok(rules.match('codex', ['/other', '/Users/ca-fixture/repo/private']));
 });
 
+test('a doc write invalidates unclaimed briefs and the hook waits for the replacement', async t => {
+  const { dir, start, claude, hook } = fixture(t);
+  const store = await start(false, true, async function (req) {
+    const ctx = JSON.parse(req.messages[0].content);
+    const reply = (name, args) => ({ text: '', latencyMs: 1, toolCalls: [{ id: name, name, args }] });
+    if (ctx.turn) return reply('write_doc', {
+      path: 'OVERVIEW.md', content: ctx.overview ? 'Contract v2' : 'Contract v1',
+    });
+    if (ctx.overview === 'Contract v2') {
+      appendFileSync(join(dir, 'warming'), '1');
+      await sleep(1800);
+    }
+    return reply('save_brief', {
+      target_session_id: ctx.sessionId, content: 'Current ' + ctx.overview, source_ref: 'OVERVIEW.md',
+    });
+  });
+  function turn(id) {
+    claude({ uuid: id, message: { role: 'user', content: id } });
+    claude({ uuid: id + '-end', message: { role: 'assistant', content: 'ok', stop_reason: 'end_turn' } });
+  }
+  turn('first');
+  const old = await until(() => store.query("SELECT * FROM injections WHERE state='ready'").get());
+  assert.match(old.body, /Contract v1/);
+  turn('second');
+  await until(() => existsSync(join(dir, 'warming')));
+  assert.equal(store.query('SELECT state FROM injections WHERE id=?').get(old.id).state, 'invalidated');
+  const result = hook();
+  assert.equal(result.status, 0, result.stderr);
+  const body = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+  assert.match(body, /Current Contract v2/);
+  assert.doesNotMatch(body, /v1/);
+  const startTime = performance.now();
+  assert.equal(hook().stdout.trim(), '{}');
+  assert.ok(performance.now() - startTime < 150);
+});
+
 test('claims during curation lead two brief workers with detailed changes', async t => {
   const { dir, cwd, start, claude, ipc } = fixture(t);
   const store = await start(false, true, async function (req) {
@@ -543,7 +579,8 @@ test('claims during curation lead two brief workers with detailed changes', asyn
   claude({ uuid: 'end', message: { role: 'assistant', content: 'ok', stop_reason: 'end_turn' } });
   await until(() => existsSync(join(dir, 'curating')));
   assert.ok(Date.now() - started < 1900);
-  await claim('priority');
+  const priority = requestIpc(dir, { op: 'claim', agent: 'codex', sessionId: 'priority', cwd }, 5000);
+  await until(() => store.query("SELECT id FROM sessions WHERE native_id='priority'").get());
   const id = name => store.query('SELECT id FROM sessions WHERE native_id=?').get(name).id;
   // Simulate a later ordinary event, which should rank below an in-flight claim.
   store.query('UPDATE sessions SET last_event_ms=? WHERE id=?').run(Date.now() + 1, id('other'));
@@ -560,9 +597,10 @@ test('claims during curation lead two brief workers with detailed changes', asyn
     assert.doesNotMatch(excerpt, /[a-f0-9]{64}/);
   }
   writeFileSync(join(dir, 'release'), '');
-  await until(() => store.query("SELECT count(*) n FROM injections WHERE state='ready'").get().n === 3);
+  assert.match((await priority).body, /Preserve ordering/);
+  await until(() => store.query("SELECT count(*) n FROM injections WHERE state='ready'").get().n === 2);
   assert.equal(calls().length, 3);
-  assert.match((await claim('priority')).body, /Preserve ordering/);
+  assert.deepEqual(await claim('priority'), { body: '' });
 });
 
 test('initial scan and revoked queued work make zero model calls', async t => {

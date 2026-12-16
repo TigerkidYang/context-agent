@@ -72,6 +72,7 @@ function scheduler(
   const prompted = new Set<string>();
   let running: Promise<void> | undefined;
   let timer: NodeJS.Timeout | undefined;
+  const warming = new Map<string, string[]>();
   let collecting: { projectId: string; claims: Set<string> } | undefined;
 
   async function processBatch(projectId: string, batch: Batch) {
@@ -101,14 +102,16 @@ function scheduler(
       .all(projectId, Date.now() - windowMs)
       .map(row => String(row.id))
       .sort((a, b) => Number(claims.has(b)) - Number(claims.has(a)));
-    const queue = targets.values();
+    for (const id of targets) {
+      const paths = [...changed].filter(([author]) => author !== id).flatMap(([, paths]) => paths);
+      if (paths.length || (batch.fresh.has(id) && !changed.has(id))) warming.set(id, paths);
+    }
+    const queue = warming.entries();
     async function warm() {
-      for (const sessionId of queue) {
+      for (const [sessionId, paths] of queue) {
         if (signal.aborted) return;
-        if (!allowed(projectId, sessionId)) continue;
-        const paths = [...changed].filter(([id]) => id !== sessionId).flatMap(([, paths]) => paths);
-        if (!paths.length && (!batch.fresh.has(sessionId) || changed.has(sessionId))) continue;
         try {
+          if (!allowed(projectId, sessionId)) continue;
           await briefSession(
             store,
             runner,
@@ -118,6 +121,8 @@ function scheduler(
           );
         } catch {
           console.error('Session brief failed');
+        } finally {
+          warming.delete(sessionId);
         }
       }
     }
@@ -138,6 +143,7 @@ function scheduler(
           .catch(() => console.error('Project task failed'))
           .finally(() => {
             collecting = undefined;
+            warming.clear();
             running = undefined;
             schedule();
           });
@@ -166,7 +172,14 @@ function scheduler(
   }
   return {
     onClaim(project: string, session: string) {
-      if (collecting?.projectId === project) collecting.claims.add(session);
+      return () => {
+        if (signal.aborted) return false;
+        if (collecting?.projectId === project) collecting.claims.add(session);
+        const batch = pending.get(project);
+        return collecting?.projectId === project || warming.has(session) ||
+          !!batch && (batch.fresh.has(session) ||
+            batch.events.some(e => e.meta.complete || e.meta.boundary === 'turn_end'));
+      };
     },
     event(e: UnifiedEvent) {
       if (e.projectId && readable(e) && time(e) >= Date.now() - windowMs)

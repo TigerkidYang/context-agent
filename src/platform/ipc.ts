@@ -32,10 +32,10 @@ export function receive(socket: Socket, handle: (message: Packet) => void) {
   socket.on('data', read);
 }
 
-export function requestIpc(dir: string, payload: Packet, timeoutMs: number): Promise<Packet | null> {
+export function requestIpc(dir: string, payload: Packet, timeoutMs: number, responseMs = timeoutMs): Promise<Packet | null> {
   return new Promise((resolve) => {
     let socket: Socket | undefined;
-    const timer = setTimeout(() => finish(null), timeoutMs);
+    let timer = setTimeout(() => finish(null), timeoutMs);
     function finish(result: Packet | null) {
       clearTimeout(timer);
       socket?.destroy();
@@ -43,10 +43,14 @@ export function requestIpc(dir: string, payload: Packet, timeoutMs: number): Pro
     }
     try {
       const token = readFileSync(join(dir, 'run', 'ipc.token'), 'utf8').trim();
-      const line = JSON.stringify({ ...payload, token, deadline: Date.now() + timeoutMs }) + '\n';
+      const line = JSON.stringify({ ...payload, token, deadline: Date.now() + responseMs }) + '\n';
       if (!token || Buffer.byteLength(line) > limit) return finish(null);
       socket = createConnection(endpoint(dir));
       socket.on('error', () => finish(null)).once('close', () => finish(null));
+      if (responseMs > timeoutMs) socket.once('data', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(null), responseMs);
+      });
       receive(socket, finish);
       socket.write(line);
     } catch {

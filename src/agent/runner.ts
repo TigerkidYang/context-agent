@@ -214,7 +214,11 @@ export class Runner {
           const content = redact(String(args.content), Infinity);
           if (content.includes('...[truncated ')) throw Error();
           if (content !== readDoc(store.dir, s.projectId, path)) {
-            writeDoc(store.dir, s.projectId, path, content);
+            store.transaction(() => {
+              store.query("UPDATE injections SET state='invalidated' WHERE project_id=? AND state='ready'")
+                .run(s.projectId);
+              writeDoc(store.dir, s.projectId, path, content);
+            });
             written.push(path);
           }
           return 'ok';

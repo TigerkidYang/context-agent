@@ -243,6 +243,17 @@ test('cold cache selects complete facts and fingerprints even unselected edits',
   assert.match(excerpt, /Architecture: shared storage\.\n- Contract: stable keys\.\n- Recorded project constraint: “Use stable keys\.”/);
   assert.ok(excerpt.includes('Decision: keep lookup() (session cache).'));
   assert.doesNotMatch(excerpt, /source|session ,|event|`|—/i);
+  writeDoc(s.dir, project, 'OVERVIEW.md', [
+    '- One. Source: event ' + hash,
+    '- Two. Source: events ' + hash + ', ' + hash,
+    '- Three. Source: turn',
+    '- Four. (Source: session ' + hash + ')',
+  ].join('\n'));
+  const facts = '- One.\n- Two.\n- Three.\n- Four.';
+  assert.equal(cold(project), facts);
+  const cached = readFileSync(cache, 'utf8');
+  assert.ok(cached.includes(facts));
+  assert.doesNotMatch(cached, /Source:|`/i);
   const first = update('a', 'Writes must be atomic.');
   const next = update('b', 'Writes must be atomic.');
   assert.notEqual(first, next);

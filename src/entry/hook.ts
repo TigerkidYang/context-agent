@@ -44,7 +44,8 @@ async function hook() {
       cwd: input.cwd || workspacePaths?.[0],
       transcriptPath: ag ? input.transcriptPath : input.transcript_path,
     },
-    120,
+    80,
+    9000,
   );
   const body = reply?.body;
   if (typeof body !== 'string' || !body.trim()) return {};
@@ -59,7 +60,7 @@ process.stdout.on('error', () => process.exit(0));
 function finish(output: object) {
   process.stdout.write(JSON.stringify(output) + '\n', () => process.exit(0));
 }
-const deadline = setTimeout(() => finish({}), 1000);
+const deadline = setTimeout(() => finish({}), 10000);
 const output = await hook().catch(() => ({}));
 clearTimeout(deadline);
 finish(output);

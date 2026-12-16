@@ -67,7 +67,7 @@ async function main() {
       quote(resolve(dir)),
     ].join(' ');
     if (agent === 'antigravity') {
-      const rules = [{ hooks: [{ type: 'command', command, timeout: 5 }] }];
+      const rules = [{ hooks: [{ type: 'command', command, timeout: 10 }] }];
       return { 'context-agent': { SessionStart: rules, PreInvocation: rules } };
     }
     const rules = [{ hooks: [{ type: 'command', command }] }];

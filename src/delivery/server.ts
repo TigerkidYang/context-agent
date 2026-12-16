@@ -1,4 +1,5 @@
-import { createConnection, createServer } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createConnection, createServer, type Socket } from 'node:net';
 import { chmodSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -13,10 +14,10 @@ import { claimCold } from '../agent/inject.js';
 type Access = {
   policy: Policy;
   cold: (project: string) => string;
-  onClaim?: (project: string, session: string) => void;
+  onClaim?: (project: string, session: string) => () => boolean;
 };
 
-function claim(store: Store, req: Packet, { policy, cold, onClaim }: Access) {
+function claim(store: Store, req: Packet, { policy, cold, onClaim }: Access, retryCold?: boolean) {
   const { agent, sessionId, cwd, workspacePaths } = req;
   if ((agent !== 'claude' && agent !== 'codex' && agent !== 'antigravity' && agent !== 'opencode') ||
       typeof sessionId !== 'string' || !sessionId.trim() || !policy.agents.includes(agent)) return;
@@ -44,9 +45,11 @@ function claim(store: Store, req: Packet, { policy, cold, onClaim }: Access) {
       RETURNING body,id,fingerprint`,
       )
       .get(now, session.id, session.epoch, project, now);
-    const packet = ready || old?.seen ? ready : claimCold(store, project, String(session.id), cold(project), now);
-    onClaim?.(project, String(session.id));
-    return packet;
+    if (ready) return { packet: ready };
+    const allowCold = retryCold ?? !old?.seen;
+    const pending = onClaim?.(project, String(session.id));
+    if (retryCold === undefined && pending?.()) return { pending, allowCold };
+    if (allowCold) return { packet: claimCold(store, project, String(session.id), cold(project), now) };
   });
 }
 
@@ -67,7 +70,7 @@ async function removeStale(path: string) {
   unlinkSync(path);
 }
 
-export async function serve(store: Store, access: () => Access, stop: () => void, mode: string) {
+export async function serve(store: Store, access: () => Access, stop: () => void, mode: string, claimWaitMs = 7000) {
   const path = endpoint(store.dir);
   const unix = process.platform !== 'win32';
   if (unix) await removeStale(path);
@@ -77,7 +80,7 @@ export async function serve(store: Store, access: () => Access, stop: () => void
   if (lstatSync(file, { throwIfNoEntry: false })) unlinkSync(file);
   writeFileSync(file, token, { flag: 'wx', mode: 0o600 });
 
-  function dispatch(req: Packet) {
+  async function dispatch(req: Packet, socket: Socket) {
     if (req.op === 'ping') {
       const { policy } = access();
       const configuredProjects = policy.count;
@@ -106,7 +109,15 @@ export async function serve(store: Store, access: () => Access, stop: () => void
     }
     if (req.op !== 'claim') return {};
     try {
-      return claim(store, req, access()) ?? { body: '' };
+      const result = claim(store, req, access());
+      if (!result?.pending) return result?.packet ?? { body: '' };
+      // Leading JSON whitespace acknowledges a live daemon without ending the frame.
+      socket.write(' ');
+      const deadline = typeof req.deadline === 'number' ? req.deadline : Infinity;
+      const until = Math.min(Date.now() + claimWaitMs, deadline - 25);
+      while (!socket.destroyed && Date.now() < until && result.pending()) await sleep(25);
+      if (socket.destroyed || Date.now() >= deadline) return { body: '' };
+      return claim(store, req, access(), result.allowCold)?.packet ?? { body: '' };
     } catch {
       return { body: '' };
     }
@@ -118,7 +129,12 @@ export async function serve(store: Store, access: () => Access, stop: () => void
     receive(socket, (req) => {
       if (req.token !== token || (typeof req.deadline === 'number' && Date.now() >= req.deadline))
         return socket.destroy();
-      socket.end(JSON.stringify(dispatch(req)) + '\n');
+      clearTimeout(timer);
+      socket.setTimeout(9000, () => socket.destroy());
+      dispatch(req, socket).then(
+        reply => socket.end(JSON.stringify(reply) + '\n'),
+        () => socket.destroy(),
+      );
     });
   });
   try {
