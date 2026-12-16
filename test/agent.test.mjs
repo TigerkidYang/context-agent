@@ -206,6 +206,7 @@ test('cold cache drops navigation and keeps late contract bullets', t => {
   const facts = ['- Current requirement: ' + '文'.repeat(460), '- Required field: revision'];
   writeDoc(s.dir, project, 'OVERVIEW.md', [
     '文档索引：decisions.md', '- Doc index: OVERVIEW.md', 'Documentation index: index.md',
+    '- `OVERVIEW.md`：项目目标与公共 API。', '- `index.md`：文档入口导航。',
     '- [Decisions](decisions.md)', '- [Overview](OVERVIEW.md)', '- [Index](index.md)', ...facts,
   ].join('\n'));
   assert.equal(coldStarts(s.dir)(project), facts.join('\n'));
