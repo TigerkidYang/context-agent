@@ -10,9 +10,13 @@ import type { Policy } from '../store/config.js';
 import { Collector } from '../ingest/collector.js';
 import { claimCold } from '../agent/inject.js';
 
-type Access = { policy: Policy; cold: (project: string) => string };
+type Access = {
+  policy: Policy;
+  cold: (project: string) => string;
+  onClaim?: (project: string, session: string) => void;
+};
 
-function claim(store: Store, req: Packet, { policy, cold }: Access) {
+function claim(store: Store, req: Packet, { policy, cold, onClaim }: Access) {
   const { agent, sessionId, cwd, workspacePaths } = req;
   if ((agent !== 'claude' && agent !== 'codex' && agent !== 'antigravity' && agent !== 'opencode') ||
       typeof sessionId !== 'string' || !sessionId.trim() || !policy.agents.includes(agent)) return;
@@ -40,8 +44,9 @@ function claim(store: Store, req: Packet, { policy, cold }: Access) {
       RETURNING body,id,fingerprint`,
       )
       .get(now, session.id, session.epoch, project, now);
-    if (ready || old?.seen) return ready;
-    return claimCold(store, project, String(session.id), cold(project), now);
+    const packet = ready || old?.seen ? ready : claimCold(store, project, String(session.id), cold(project), now);
+    onClaim?.(project, String(session.id));
+    return packet;
   });
 }
 

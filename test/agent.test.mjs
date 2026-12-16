@@ -11,7 +11,7 @@ import { listDocs, readDoc, writeDoc } from '../dist/store/docs.js';
 import { curateTurn } from '../dist/agent/curate.js';
 import { Runner, clip } from '../dist/agent/runner.js';
 import { createProvider, Retryable } from '../dist/agent/provider.js';
-import { briefSession } from '../dist/agent/inject.js';
+import { briefSession, coldStarts } from '../dist/agent/inject.js';
 import { replay } from '../dist/replay/offline.js';
 import { symlinkSync, linkSync, mkdirSync } from 'node:fs';
 const project = 'a'.repeat(64);
@@ -199,6 +199,42 @@ test('long intent and tool output preserve both ends, fresh window, budget count
     estimated: 0,
     failures: 0,
   });
+});
+
+test('cold cache selects complete facts and fingerprints even unselected edits', t => {
+  const { s } = fixture(t);
+  const cold = coldStarts(s.dir);
+  const cache = join(s.dir, 'projects', project, '.cold-start.txt');
+  const decision = '- Decision: all clients must negotiate a version.';
+  const progress = '最新进展：迁移已完成。';
+  const filler = 'Welcome to the project documentation.';
+  function update(version, fact) {
+    writeDoc(s.dir, project, 'OVERVIEW.md', [
+      '# Overview', filler + ' ' + 'boilerplate '.repeat(55) + '.',
+      '- [Guide](guide.md)', '##', ...Array.from({ length: 25 }, (_, i) => filler + ' Section ' + i + '.'),
+      '## Constraints', decision + ' (source: session ' + 'a'.repeat(64) + ')',
+      progress, fact, '- [Index](' + version + '.md)',
+    ].join('\n'));
+    const body = cold(project);
+    const frame = readFileSync(cache, 'utf8');
+    const [, fp, detail] = frame.match(/^\[CA id=[a-f0-9]{64} fp=([a-f0-9]{64})\]\n([\s\S]+)\n\[\/CA\]$/);
+    assert.equal(detail, body);
+    assert.ok(body.length <= 450);
+    assert.doesNotMatch(body, /[a-f0-9]{64}|source|\.md|#/);
+    for (const line of [decision, progress, fact]) assert.ok(body.split('\n').includes(line));
+    for (const line of body.split('\n'))
+      assert.ok([decision, progress, fact, filler].includes(line) ||
+        (line.startsWith(filler) && / Section \d+\.$/.test(line)), line);
+    return fp;
+  }
+  const first = update('a', 'Writes must be atomic.');
+  const next = update('b', 'Writes must be atomic.');
+  assert.notEqual(first, next);
+  assert.notEqual(next, update('b', 'Writes must be idempotent.'));
+  const latest = 'Latest decision: all writes must be idempotent.';
+  writeDoc(s.dir, project, 'OVERVIEW.md',
+    [...Array.from({ length: 30 }, (_, i) => '- Decision ' + i + ' remains active.'), latest].join('\n'));
+  assert.ok(cold(project).includes(latest));
 });
 
 test('brief permissions, length, target binding, idempotence and frame', async (t) => {

@@ -65,6 +65,50 @@ export function writeDoc(dir: string, project: string, name: string, body: strin
   atomicWrite(docPath(dir, project, name), body);
 }
 
+const priority = /决策|决定|拍板|约束|必须|禁止|不得|契约|最新|变更|进展|已完成|上线|\b(?:decisions?|constraints?|must|required|never|contracts?|latest|changes?|updated?|progress|approved)\b/i;
+const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
+function importance(text: string) {
+  if (/最新|当前生效|刚刚|\b(?:latest|current|newly)\b/i.test(text)) return 2;
+  return priority.test(text) ? 1 : 0;
+}
+
+// Rank whole entries, then restore document order so related facts stay together.
+export function docExcerpt(text: string, limit: number) {
+  const entries: { body: string; rank: number; index: number }[] = [];
+  const seen = new Set<string>();
+  let section = 0;
+  function add(body: string) {
+    if (!body || body.length > limit || seen.has(body)) return;
+    seen.add(body);
+    const rank = 4 * importance(body) + 2 * section +
+      Number(/^(?:[-*+]|\d+[.)])\s/.test(body));
+    entries.push({ body, rank, index: entries.length });
+  }
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw
+      .replace(/[（(](?:source|来源|出处)[:：][^()（）]*[a-f0-9]{64}[^()（）]*[）)]/gi, '')
+      .replace(/\b[a-f0-9]{64}\b/gi, '')
+      .trim();
+    if (/^#{1,6}(?:\s|$)/.test(line)) {
+      section = importance(line);
+      continue;
+    }
+    const plain = line.replace(/!?\[[^\]]*\]\([^)]+\)|https?:\/\/\S+/gi, '')
+      .replace(/^(?:[-*+]|\d+[.)])\s*/, '').trim();
+    if (!/[\p{L}\p{N}]/u.test(plain)) continue;
+    if (line.length <= limit) add(line);
+    else for (const { segment } of sentences.segment(line)) add(segment.trim());
+  }
+  const selected: typeof entries = [];
+  for (const entry of entries.sort((a, b) => b.rank - a.rank)) {
+    if (entry.body.length > limit) continue;
+    selected.push(entry);
+    limit -= entry.body.length + 1;
+    if (limit <= 0) break;
+  }
+  return selected.sort((a, b) => a.index - b.index).map(e => e.body).join('\n');
+}
+
 export function coldPaths(dir: string, project: string) {
   const cache = join(root(dir, project), '.cold-start.txt');
   rejectLink(cache);

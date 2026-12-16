@@ -90,14 +90,15 @@ function fixture(t) {
       process.execPath,
       probe ? ['--input-type=module', '--eval', `
         import { daemon } from './dist/daemon.js';
-        import { appendFileSync } from 'node:fs';
+        import { appendFileSync, existsSync } from 'node:fs';
+        import { setTimeout as sleep } from 'node:timers/promises';
         import { join } from 'node:path';
         const dir = process.argv[1];
         await daemon(dir, ['claude','codex'], 60, {
-          async generate() {
+          generate: ${typeof probe === 'function' ? probe.toString() : `async function () {
             appendFileSync(join(dir, 'calls'), '1');
             return { text: '', toolCalls: [], latencyMs: 0 };
-          }
+          }`}
         });
       `, dir] : ['dist/cli.js', 'start', ...args, '--poll-ms', '60', ...(mock ? ['--provider', 'mock'] : [])],
       { env, stdio: ['ignore', 'ignore', 'inherit'] },
@@ -505,6 +506,58 @@ test('policy respects Windows namespace, POSIX boundaries and nested agent restr
   assert.equal(rules.match('claude', ['/Users/ca-fixture/repo/../other']), undefined);
   assert.equal(rules.match('claude', ['/Users/ca-fixture/repo/private']), undefined);
   assert.ok(rules.match('codex', ['/other', '/Users/ca-fixture/repo/private']));
+});
+
+test('claims during curation lead two brief workers with detailed changes', async t => {
+  const { dir, cwd, start, claude, ipc } = fixture(t);
+  const store = await start(false, true, async function (req) {
+    const ctx = JSON.parse(req.messages[0].content);
+    const reply = (...toolCalls) => ({ text: '', latencyMs: 1, toolCalls });
+    const waitFor = async name => {
+      while (!existsSync(join(dir, name)) && !req.signal.aborted) await sleep(10);
+    };
+    if (ctx.turn) {
+      if (req.messages.length > 1) return reply();
+      appendFileSync(join(dir, 'curating'), '1');
+      await waitFor('resume');
+      return reply(...['one.md', 'two.md'].map(path => ({
+        id: path, name: 'write_doc', args: {
+          path, content: 'background '.repeat(80) + 'end.\nMust preserve ordering. (source: session ' + 'f'.repeat(64) + ')',
+        },
+      })));
+    }
+    appendFileSync(join(dir, 'briefs'), JSON.stringify(ctx) + '\n');
+    await waitFor('release');
+    return reply({ id: 'save', name: 'save_brief', args: {
+      target_session_id: ctx.sessionId, content: 'Preserve ordering.', source_ref: 'two.md',
+    } });
+  });
+  const claim = sessionId => ipc({ op: 'claim', agent: 'codex', sessionId, cwd });
+  await claim('other');
+  const started = Date.now();
+  claude({ uuid: 'new', message: { role: 'user', content: 'new decision' } });
+  await until(() => existsSync(join(dir, 'curating')));
+  assert.ok(Date.now() - started < 1900);
+  await claim('priority');
+  const id = name => store.query('SELECT id FROM sessions WHERE native_id=?').get(name).id;
+  // Simulate a later ordinary event, which should rank below an in-flight claim.
+  store.query('UPDATE sessions SET last_event_ms=? WHERE id=?').run(Date.now() + 1, id('other'));
+  const file = join(dir, 'briefs');
+  const calls = () => existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : [];
+  writeFileSync(join(dir, 'resume'), '');
+  await until(() => calls().length >= 2);
+  assert.deepEqual(calls().map(c => c.sessionId), [id('priority'), id('other')]);
+  const { changed } = calls()[0];
+  assert.deepEqual(changed.map(c => c.path), ['one.md', 'two.md']);
+  for (const { excerpt } of changed) {
+    assert.ok(excerpt.length > 800 && excerpt.length <= 1400);
+    assert.match(excerpt, /Must preserve ordering\.$/);
+    assert.doesNotMatch(excerpt, /[a-f0-9]{64}/);
+  }
+  writeFileSync(join(dir, 'release'), '');
+  await until(() => store.query("SELECT count(*) n FROM injections WHERE state='ready'").get().n === 3);
+  assert.equal(calls().length, 3);
+  assert.match((await claim('priority')).body, /Preserve ordering/);
 });
 
 test('initial scan and revoked queued work make zero model calls', async t => {

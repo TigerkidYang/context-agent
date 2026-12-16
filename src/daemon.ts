@@ -72,8 +72,11 @@ function scheduler(
   const prompted = new Set<string>();
   let running: Promise<void> | undefined;
   let timer: NodeJS.Timeout | undefined;
+  let collecting: { projectId: string; claims: Set<string> } | undefined;
 
   async function processBatch(projectId: string, batch: Batch) {
+    const claims = new Set<string>();
+    collecting = { projectId, claims };
     const changed = new Map<string, string[]>();
     const maxSeq = store.maxSeq();
     const updated = new Set(batch.events.map((e) => e.id));
@@ -93,26 +96,38 @@ function scheduler(
         if (written.length) changed.set(session, [...(changed.get(session) ?? []), ...written]);
       }
     }
+    collecting = undefined;
     const targets = store
       .query(
         `SELECT id FROM sessions WHERE project_id=? AND lane='main'
-      AND last_event_ms>=?`,
+      AND last_event_ms>=? ORDER BY last_event_ms DESC, id`,
       )
-      .all(projectId, Date.now() - windowMs);
-    for (const target of targets) {
-      if (signal.aborted) return;
-      const sessionId = String(target.id);
-      if (!allowed(projectId, sessionId)) continue;
-      const paths = [...changed].filter(([id]) => id !== sessionId).flatMap(([, paths]) => paths);
-      if (!paths.length && (!batch.fresh.has(sessionId) || changed.has(sessionId))) continue;
-      await briefSession(
-        store,
-        runner,
-        { projectId, sessionId, asOfMs: Date.now(), maxSeq },
-        [...new Set(paths)],
-        signal,
-      );
+      .all(projectId, Date.now() - windowMs)
+      .map(row => String(row.id))
+      .sort((a, b) => Number(claims.has(b)) - Number(claims.has(a)));
+    const queue = targets.values();
+    async function warm() {
+      for (const sessionId of queue) {
+        if (signal.aborted) return;
+        if (!allowed(projectId, sessionId)) continue;
+        const paths = [...changed].filter(([id]) => id !== sessionId).flatMap(([, paths]) => paths);
+        if (!paths.length && (!batch.fresh.has(sessionId) || changed.has(sessionId))) continue;
+        try {
+          await briefSession(
+            store,
+            runner,
+            { projectId, sessionId, asOfMs: Date.now(), maxSeq },
+            [...new Set(paths)],
+            signal,
+          );
+        } catch {
+          console.error('Session brief failed');
+        }
+      }
     }
+    // Drain both lanes even on failure before the next project batch can start.
+    const results = await Promise.allSettled(changed.size ? [warm(), warm()] : [warm()]);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
   }
 
   // One global worker. Removing a batch before awaiting leaves a fresh slot for dirty work.
@@ -126,6 +141,7 @@ function scheduler(
         running = processBatch(project, batch)
           .catch(() => console.error('Project task failed'))
           .finally(() => {
+            collecting = undefined;
             running = undefined;
             schedule();
           });
@@ -148,11 +164,14 @@ function scheduler(
     };
     batch.events.push(event);
     if (fresh || firstPrompt) batch.fresh.add(session);
-    batch.due = Math.min(now + 2000, batch.first + 5000);
+    batch.due = Math.min(now + 800, batch.first + 5000);
     pending.set(project, batch);
     schedule();
   }
   return {
+    onClaim(project: string, session: string) {
+      if (collecting?.projectId === project) collecting.claims.add(session);
+    },
     event(e: UnifiedEvent) {
       if (e.projectId && readable(e) && time(e) >= Date.now() - windowMs)
         enqueue(e.projectId, e.sessionId, e);
@@ -212,7 +231,7 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
         scan = watcher(db, current, e => queue?.event(e));
         version = next;
       }
-      return { policy: current, cold };
+      return { policy: current, cold, onClaim: queue?.onClaim };
     }
     const stop = () => controller.abort();
     const close = await serve(db, refresh, stop, provider ? 'inference' : 'collect');
