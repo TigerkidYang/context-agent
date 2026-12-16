@@ -44,7 +44,7 @@ async function hook() {
       cwd: input.cwd || workspacePaths?.[0],
       transcriptPath: ag ? input.transcriptPath : input.transcript_path,
     },
-    80,
+    500,
     9000,
   );
   const body = reply?.body;
