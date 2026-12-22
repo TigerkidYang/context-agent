@@ -3,6 +3,12 @@ import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 
 export function hooksConfig(dir: string, agent: string) {
+  if (agent === 'opencode') {
+    const plugin = new URL('./entry/opencode-plugin.js', import.meta.url);
+    plugin.searchParams.set('data-dir', resolve(dir));
+    plugin.searchParams.set('runtime', process.execPath);
+    return { plugin: [plugin.href] };
+  }
   const quote = (value: string) =>
     process.platform === 'win32' ? '"' + value + '"' : "'" + value.replaceAll("'", "'\"'\"'") + "'";
   const hook = fileURLToPath(new URL('./entry/hook.js', import.meta.url));
@@ -28,4 +34,18 @@ export function hooksConfig(dir: string, agent: string) {
   }
   const rules = [{ hooks: [{ type: 'command', command }] }];
   return { hooks: { SessionStart: rules, UserPromptSubmit: rules } };
+}
+
+export function mcpConfig(dir: string, agent: string) {
+  const command = process.execPath;
+  const args = [fileURLToPath(new URL('./entry/mcp.js', import.meta.url)),
+    '--data-dir', resolve(dir), '--agent', agent];
+  const env = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : undefined;
+  if (agent === 'codex') {
+    return ['[mcp_servers.context_agent]', 'command = ' + JSON.stringify(command),
+      'args = ' + JSON.stringify(args), ...(env ? ['env = { ELECTRON_RUN_AS_NODE = "1" }'] : [])].join('\n');
+  }
+  if (agent === 'opencode')
+    return { mcp: { context_agent: { type: 'local', command: [command, ...args], environment: env } } };
+  return { mcpServers: { context_agent: { command, args, env } } };
 }

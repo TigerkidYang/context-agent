@@ -30,7 +30,7 @@
 | Claude Code | JSONL | `SessionStart` / `UserPromptSubmit` | stdio MCP | 已在请求中捕获 Hook 上下文 |
 | Codex | SQLite + JSONL | 同上，需信任 Hook | stdio MCP | 已捕获受信任 Hook 注入内容 |
 | Antigravity | JSONL + SQLite | `SessionStart` / `PreInvocation` | stdio MCP | 已验证实时读取，注入待验证 |
-| OpenCode | SQLite WAL | 插件 · `experimental.chat.system.transform` | 原生插件工具 | 已在系统提示中捕获注入内容 |
+| OpenCode | SQLite WAL | 插件 · `experimental.chat.system.transform` | 原生插件工具和 stdio MCP | 已在系统提示中捕获注入内容 |
 
 ## 系统架构
 
@@ -56,11 +56,29 @@ node dist/cli.js inspect
 
 索引可能包含私人会话内容，请妥善保存在本机。如需更换存储位置，请为上述三个 CLI 命令传入相同的 `--data-dir DIR`。
 
+## 连接智能体
+
+```sh
+node dist/cli.js project add /path/to/repo
+node dist/cli.js hooks-config --agent opencode
+node dist/cli.js mcp-config --agent codex
+node dist/cli.js start
+```
+
+两个配置命令都支持 `claude`、`codex`、`antigravity` 和 `opencode`。将输出合并到对应宿主的配置中，保留已有条目。Codex 的 MCP 配置使用 TOML，其余片段均为 JSON。桌面端的 Hook 配置面板也支持逐项复制。
+
+推送需要运行守护进程。OpenCode v1 插件提供三个原生工具，用于列出文档、读取文档和搜索历史。MCP 还支持列出最近会话。每次查询都会检查项目授权，守护进程停止后也可查询。自定义数据目录时，请为各命令传入相同的 `--data-dir`。
+
+```sh
+node dist/cli.js query --cwd /path/to/repo --search SQLite --limit 5
+node dist/cli.js query --cwd /path/to/repo --doc OVERVIEW.md
+```
+
 ## 路线图
 
 - ✅ **里程碑 1** · 四家只读采集、SQLite 存储与离线回合查看。
 - 🚧 **里程碑 2** · 先用离线回放评估文档质量，再在隔离环境中验证 Claude Code → Codex 的投递与防回环机制。
-- 📋 **里程碑 3** · 补齐 OpenCode 插件，验证 Antigravity 注入，在 macOS 上测试完整 CLI 流程。
+- 📋 **里程碑 3** · 验证 Antigravity 注入，在 macOS 上测试完整 CLI 流程。
 
 ## 文档导航
 

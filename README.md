@@ -30,7 +30,7 @@ All four readers ship today. Push and pull describe the [planned integrations](d
 | Claude Code | JSONL | `SessionStart` / `UserPromptSubmit` | stdio MCP | Hook context captured |
 | Codex | SQLite + JSONL | Same hooks, trust required | stdio MCP | Trusted hooks captured |
 | Antigravity | JSONL + SQLite | `SessionStart` / `PreInvocation` | stdio MCP | Live reads verified, injection unverified |
-| OpenCode | SQLite WAL | Plugin · `experimental.chat.system.transform` | Native plugin tool | System context captured |
+| OpenCode | SQLite WAL | Plugin · `experimental.chat.system.transform` | Native tools and stdio MCP | System context captured |
 
 ## Architecture
 
@@ -56,11 +56,29 @@ node dist/cli.js inspect
 
 The index may contain private transcript content. Keep it local. To change the destination, pass the same `--data-dir DIR` to all three commands.
 
+## Connect an agent
+
+```sh
+node dist/cli.js project add /path/to/repo
+node dist/cli.js hooks-config --agent opencode
+node dist/cli.js mcp-config --agent codex
+node dist/cli.js start
+```
+
+Use `claude`, `codex`, `antigravity` or `opencode` with either config command. Merge the output into the host configuration, preserving existing entries. Codex MCP uses TOML. The other snippets use JSON. The desktop Hook drawer also copies each snippet.
+
+Push requires a running daemon. The OpenCode v1 plugin adds three native tools for listing and reading documents and searching history. MCP adds recent sessions too. Queries check project opt-in on each call and work with the daemon stopped. Use the same `--data-dir` throughout if you change the default.
+
+```sh
+node dist/cli.js query --cwd /path/to/repo --search SQLite --limit 5
+node dist/cli.js query --cwd /path/to/repo --doc OVERVIEW.md
+```
+
 ## Roadmap
 
 - ✅ **Milestone 1** · Read-only adapters, SQLite storage and offline turn inspection.
 - 🚧 **Milestone 2** · Evaluate document quality through offline replay, then test Claude Code → Codex delivery and loop prevention in isolation.
-- 📋 **Milestone 3** · Add the OpenCode plugin, verify Antigravity injection and test the full CLI workflow on macOS.
+- 📋 **Milestone 3** · Verify Antigravity injection and test the full CLI workflow on macOS.
 
 ## Documentation
 

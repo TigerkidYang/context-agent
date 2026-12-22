@@ -26,6 +26,7 @@ export class Store {
     const path = join(this.dir, 'state.sqlite');
     for (const suffix of ['', '-wal', '-shm', '-journal']) rejectLink(path + suffix);
     this.db = new DatabaseSync(path, { readOnly });
+    this.db.exec('PRAGMA busy_timeout = 2000');
     if (!readOnly) this.db.exec('PRAGMA journal_mode=WAL;' + schema);
     this.seq = this.maxSeq();
   }

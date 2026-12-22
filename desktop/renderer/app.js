@@ -1220,7 +1220,7 @@ function renderProjects() {
 }
 
 const panel = $('#panel');
-const titles = { docs: '记忆文档', brief: '简报详情', settings: '项目设置', hooks: 'Hook 配置' };
+const titles = { docs: '记忆文档', brief: '简报详情', settings: '项目设置', hooks: 'Hook 配置 · MCP' };
 let briefId;
 function showPanel(mode, body = '') {
   const docs = mode === 'docs';
@@ -1282,19 +1282,21 @@ async function copyText(text) {
 }
 function showHooks() {
   if (!status) return toast('Daemon 未连接');
-  const snippets = Object.entries(status.hooks);
-  showPanel(
-    'hooks',
-    snippets
-      .map(
-        ([id, config], i) => `<div class="fl">
-      <div class="path"><strong class="grow">${AGM[id].name}</strong><button class="btn line" data-copy="${i}">复制</button></div>
-      <pre>${esc(JSON.stringify(config, null, 2))}</pre></div>`,
-      )
-      .join(''),
-  );
+  const snippets = [];
+  function block(label, config) {
+    if (config == null) return '';
+    const text = typeof config === 'string' ? config : JSON.stringify(config, null, 2);
+    const i = snippets.push(text) - 1;
+    return `<div class="path"><span class="grow">${label}</span>
+      <button class="btn line" data-copy="${i}">复制</button></div><pre>${esc(text)}</pre>`;
+  }
+  showPanel('hooks', Object.entries(status.hooks).map(([id, config]) =>
+    `<section class="fl"><strong>${AGM[id].name}</strong>
+      ${block(id === 'opencode' ? 'Push · Plugin' : 'Push · Hook', config)}
+      ${block('Pull · MCP · ' + (id === 'codex' ? 'TOML' : 'JSON'), status.mcp?.[id])}</section>`
+  ).join(''));
   for (const button of document.querySelectorAll('[data-copy]'))
-    button.onclick = () => copyText(JSON.stringify(snippets[button.dataset.copy][1], null, 2));
+    button.onclick = () => copyText(snippets[button.dataset.copy]);
 }
 $('#hookBtn').onclick = showHooks;
 

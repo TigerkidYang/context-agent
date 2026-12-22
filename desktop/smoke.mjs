@@ -225,11 +225,12 @@ try {
   await wait('document.querySelector(".project").textContent.includes("repo")');
   await click('#hookBtn');
   await panelIs('hooks');
-  const hooks = Object.values((await api('status')).hooks);
-  assert.equal(hooks.length, 3);
+  const { hooks: push, mcp } = await api('status');
+  const hooks = Object.keys(push).flatMap(id => [push[id], mcp[id]]);
+  assert.equal(hooks.length, 8);
   for (const [i, snippet] of hooks.entries()) {
     await click(`[data-copy="${i}"]`);
-    assert.deepEqual(JSON.parse(await evaluate('window.copied')), snippet);
+    assert.equal(await evaluate('window.copied'), typeof snippet === 'string' ? snippet : JSON.stringify(snippet, null, 2));
   }
   await escape();
   await closed();

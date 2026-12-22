@@ -97,7 +97,19 @@ export function saveConfig(dir: string, config: AppConfig) {
   const tmp = join(dir, randomUUID() + '.tmp');
   try {
     writeFileSync(tmp, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-    renameSync(tmp, join(dir, 'config.json'));
+    // Windows can briefly deny replacement while a daemon or MCP reader has
+    // config.json open. Keep the old allowlist intact until the rename succeeds.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        renameSync(tmp, join(dir, 'config.json'));
+        break;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (process.platform !== 'win32' || attempt >= 5 || (code !== 'EPERM' && code !== 'EBUSY'))
+          throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2 ** attempt);
+      }
+    }
   } finally {
     rmSync(tmp, { force: true });
   }

@@ -4,7 +4,8 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ModelProvider } from '../agent/provider.js';
 import { updateDoc } from '../agent/runner.js';
-import { hooksConfig } from '../hooks.js';
+import { agents } from '../ingest/sync.js';
+import { hooksConfig, mcpConfig } from '../hooks.js';
 import { redact } from '../ingest/io.js';
 import { rejectLink } from '../platform/paths.js';
 import { policy, readConfig, saveConfig, type Policy, type ProjectConfig } from '../store/config.js';
@@ -90,9 +91,10 @@ export async function serveUi(store: Store, port: number, controls: Controls) {
       const missing = () => send({ error: 'Not found' }, 404);
       if (route === 'GET /api/status') {
         const { paused, policy } = controls.refresh();
-        const hooks = Object.fromEntries(['claude', 'codex', 'antigravity'].map(agent =>
+        const mcp = Object.fromEntries(agents.map(agent => [agent, mcpConfig(dir, agent)]));
+        const hooks = Object.fromEntries(agents.map(agent =>
           [agent, hooksConfig(dir, agent)]));
-        return send({ running: true, paused, pid: process.pid, dataDir: dir, hooks,
+        return send({ running: true, paused, pid: process.pid, dataDir: dir, hooks, mcp,
           projectCount: policy.count, provider: provider?.backend ?? null, model: provider?.model ?? null });
       }
       if (route === 'GET /api/projects') {

@@ -94,7 +94,8 @@ test('local discovery, auth on reads, writes and streams, safe status', async t 
   assert.equal(status.provider, 'mock');
   assert.equal(status.model, 'mock');
   assert.ok(!JSON.stringify(status).includes(token));
-  assert.deepEqual(Object.keys(status.hooks), ['claude', 'codex', 'antigravity']);
+  assert.deepEqual(Object.keys(status.hooks), ['claude', 'codex', 'antigravity', 'opencode']);
+  assert.deepEqual(Object.keys(status.mcp), Object.keys(status.hooks));
 });
 
 test('project changes persist and immediately change IPC policy', async t => {

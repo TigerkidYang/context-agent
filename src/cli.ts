@@ -3,7 +3,8 @@ import { parseArgs } from 'node:util';
 import { existsSync } from 'node:fs';
 import { daemon } from './daemon.js';
 import { requestIpc } from './platform/ipc.js';
-import { hooksConfig } from './hooks.js';
+import { queryProject, QueryError } from './store/query.js';
+import { hooksConfig, mcpConfig } from './hooks.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join, resolve } from 'node:path';
 import { defaultDir } from './platform/paths.js';
@@ -27,6 +28,9 @@ async function main() {
       'no-ui': { type: 'boolean' },
       'ui-port': { type: 'string' },
       'poll-ms': { type: 'string' },
+      cwd: { type: 'string' },
+      search: { type: 'string' },
+      doc: { type: 'string' },
       limit: { type: 'string' },
       full: { type: 'boolean' },
       project: { type: 'string' },
@@ -46,18 +50,24 @@ async function main() {
   const limit = Number(v.limit ?? (cmd === 'inspect' ? 20 : Number.MAX_SAFE_INTEGER));
   if (
     positionals.length !== 1 ||
-    !['start', 'stop', 'status', 'hooks-config', 'doctor', 'ingest', 'inspect', 'replay'].includes(cmd) ||
+    !['start', 'stop', 'status', 'hooks-config', 'mcp-config', 'query', 'doctor', 'ingest', 'inspect', 'replay'].includes(cmd) ||
     !selected.every((a) => agents.includes(a)) ||
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
     !dir
   )
     throw Error('usage');
-  if (cmd === 'hooks-config') {
+  if (cmd === 'query') {
+    if (!v.cwd || (v.search === undefined) === (v.doc === undefined)) throw Error('usage');
+    const cwd = resolve(v.cwd);
+    return v.doc !== undefined ? queryProject(dir, 'read_project_doc', { cwd, path: v.doc }) :
+      queryProject(dir, 'search_project_history', { cwd, query: v.search, limit: v.limit ? limit : 20 });
+  }
+  if (cmd === 'hooks-config' || cmd === 'mcp-config') {
     const agent = v.agent?.[0] ?? 'claude';
-    if (!['claude', 'codex', 'antigravity'].includes(agent) || (selected.length > 1 && v.agent))
+    if (!agents.includes(agent as Agent) || (selected.length > 1 && v.agent))
       throw Error('usage');
-    return hooksConfig(dir, agent);
+    return cmd === 'hooks-config' ? hooksConfig(dir, agent) : mcpConfig(dir, agent);
   }
   if (cmd === 'status' || cmd === 'stop') {
     const result = await requestIpc(resolve(dir), { op: cmd === 'status' ? 'ping' : 'stop' }, 2000);
@@ -128,7 +138,8 @@ async function main() {
   }
 }
 try {
-  console.log(JSON.stringify(await main(), null, 2));
+  const result = await main();
+  console.log(typeof result === 'string' ? result : JSON.stringify(result, null, 2));
 } catch (e) {
   const safeMessages = [
     'Replay needs an empty, separate output directory',
@@ -138,10 +149,10 @@ try {
     'Invalid endpoint',
   ];
   console.error(
-    e instanceof Error && safeMessages.includes(e.message)
+    e instanceof QueryError || (e instanceof Error && safeMessages.includes(e.message))
       ? e.message
       : e instanceof Error && (e.message === 'usage' || e instanceof TypeError)
-        ? 'context-agent project add DIR [--path DIR] [--agents LIST] [--name NAME] | list | remove NAME_OR_PATH [--data-dir DIR]\ncontext-agent start|stop|status|hooks-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N] [--ui-port N] [--no-ui]\ncontext-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
+        ? 'context-agent project add DIR [--path DIR] [--agents LIST] [--name NAME] | list | remove NAME_OR_PATH [--data-dir DIR]\ncontext-agent start|stop|status|hooks-config|mcp-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N] [--ui-port N] [--no-ui]\ncontext-agent query --cwd DIR (--search TEXT | --doc PATH) [--data-dir DIR]\ncontext-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
         : 'Operation failed. Check data directory, permissions and source availability.',
   );
   process.exitCode = 1;

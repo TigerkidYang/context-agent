@@ -95,7 +95,7 @@ export function redact(v: string, bytes: number) {
     )
     .replace(/\b(?:Bearer\s+|sk-|gh[pousr]_|github_pat_|AKIA)[\w.+/=-]+/gi, '[redacted]')
     .replace(
-      /((?:password|passwd|secret|authorization|api[_-]?key|(?:access[_-]?)?token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
+      /((?:password|passwd|secret|authorization|api[_-]?key|(?:access[_-]?)?token)["']?\s*[:=]\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;]+)/gi,
       '$1[redacted]',
     )
     .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1[redacted]@');
