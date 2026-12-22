@@ -3,7 +3,8 @@
 if (navigator.userAgent.includes('Electron/')) {
   for (const family of ['Geist', 'Geist Mono']) {
     const slug = family.toLowerCase().replace(' ', '-');
-    const file = '../node_modules/@fontsource-variable/' + slug + '/files/' + slug + '-latin-wght-normal.woff2';
+    const file =
+      '../node_modules/@fontsource-variable/' + slug + '/files/' + slug + '-latin-wght-normal.woff2';
     document.fonts.add(new FontFace(family, 'url("' + file + '")', { weight: '100 900', display: 'swap' }));
   }
 }
@@ -125,7 +126,7 @@ function draw() {
     hline(0, W, y);
   }
   hline(0, W, AX + 0.5);
-  const step = win <= 30 ? 5 : win <= 60 ? 10 : 30,
+  const step = (win <= 30 ? 5 : win <= 60 ? 10 : 30) * (W < 430 ? 2 : 1),
     nx = X(NOW);
   cx.font = '10px ' + MONO;
   cx.textAlign = 'center';
@@ -135,7 +136,7 @@ function draw() {
     if (x < 0 || x > W) continue;
     cx.fillStyle = 'rgba(255,255,255,.03)';
     cx.fillRect(x - 0.5, AX, 1, H - AX);
-    if (Math.abs(x - nx) > 36) {
+    if (Math.abs(x - nx) > 56 && x > 24 && x < W - 24) {
       cx.fillStyle = '#4c4c55';
       cx.fillText(clock(t), x, AX / 2);
     }
@@ -304,11 +305,21 @@ function drawDel(d, X) {
 }
 
 function hitAt(x, y) {
+  // Prefer delivery markers, then the nearest span. Sub-pixel spans can share
+  // the same padded hit area, especially when a silent brief follows a write.
+  let best = null,
+    distance = Infinity;
   for (let i = hits.length - 1; i >= 0; i--) {
     const h = hits[i];
-    if (x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2) return h;
+    if (x < h.x1 || x > h.x2 || y < h.y1 || y > h.y2) continue;
+    if (h.k === 'del') return h;
+    const dx = Math.abs(x - (h.x1 + h.x2) / 2);
+    if (dx < distance || (dx <= distance + 1 && h.o.doc && !best?.o.doc)) {
+      best = h;
+      distance = dx;
+    }
   }
-  return null;
+  return best;
 }
 let tipHit = null;
 cv.addEventListener('mousemove', (e) => {
@@ -422,7 +433,7 @@ function renderStats() {
 }
 
 let leftTab = 'feed';
-const expanded = new Set();
+
 function setLeft(t) {
   leftTab = t;
   document.querySelectorAll('#leftTabs .tab').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
@@ -435,23 +446,13 @@ $('#leftTabs').onclick = (e) => {
 };
 function evRow(e, anim) {
   const who = e.who === 'ca' ? 'CA' : e.who == null ? '你' : AGM[e.who].m;
-  return (
-    '<div class="ev' +
-    (anim ? ' new' : '') +
-    '" data-r="' +
-    esc(e.ref || '') +
-    '"><span class="t">' +
-    clock(e.t) +
-    '</span><span class="who ' +
-    (e.who === 'ca' ? 'ca' : e.who == null ? 'you' : '') +
-    '">' +
-    who +
-    '</span><span class="tx">' +
-    e.html +
-    '</span><span class="chip">' +
-    (e.chip || '') +
-    '</span></div>'
-  );
+  const interactive = e.doc || e.ref?.startsWith('b:');
+  const tag = interactive ? 'button' : 'div';
+  return `<${tag} class="ev${anim ? ' new' : ''}" data-r="${esc(e.ref || '')}"${e.doc ? ' data-doc="' + esc(e.doc) + '"' : ''}>
+    <span class="t">${clock(e.t)}</span>
+    <span class="who ${e.who === 'ca' ? 'ca' : e.who == null ? 'you' : ''}">${who}</span>
+    <span class="tx">${e.html}</span><span class="chip">${e.chip || ''}</span>
+  </${tag}>`;
 }
 function lineKind(t) {
   return t.startsWith('# ')
@@ -464,71 +465,67 @@ function lineKind(t) {
           ? 'p'
           : 'sp';
 }
-const pop = $('#pop');
-function openPop() {
-  const r = $('#projBtn').getBoundingClientRect();
-  pop.style.left = r.left + 'px';
-  $('#popQ').value = '';
-  renderPop();
-  pop.classList.add('show');
-  $('#projBtn').classList.add('open');
-  setTimeout(() => $('#popQ').focus(), 10);
+const search = $('#search');
+function sidebar(show) {
+  $('#app').classList.toggle('collapsed', !show);
+  $('#sidebar').inert = !show;
+  if (!show && !search.hidden) toggleSearch(false);
+  $(show ? '#collapse' : '#expand').focus({ preventScroll: true });
 }
-function closePop() {
-  pop.classList.remove('show');
-  $('#projBtn').classList.remove('open');
+$('#collapse').onclick = () => sidebar(false);
+$('#expand').onclick = () => sidebar(true);
+
+function toggleSearch(show) {
+  if (show && $('#sidebar').inert) sidebar(true);
+  search.hidden = !show;
+  search.value = '';
+  renderProjects();
+  if (show) search.focus();
 }
-$('#projBtn').onclick = (e) => {
-  e.stopPropagation();
-  pop.classList.contains('show') ? closePop() : openPop();
+$('#searchBtn').onclick = () => toggleSearch(search.hidden);
+search.oninput = renderProjects;
+search.onkeydown = (e) => {
+  if (e.key === 'Enter') $('#projects button')?.click();
 };
-$('#kBtn').onclick = (e) => {
-  e.stopPropagation();
-  openPop();
+$('#projects').onclick = async (e) => {
+  const row = e.target.closest('[data-project]');
+  if (!row) return;
+  if (!search.hidden) toggleSearch(false);
+  if (row.dataset.project === selectedId || mutating) return;
+  if (editing && !(await saveEdit())) return;
+  await refresh(row.dataset.project);
 };
-$('#popQ').oninput = renderPop;
-$('#popList').onclick = (e) => {
-  const r = e.target.closest('.pi');
-  if (!r) return;
-  switchProject(projects[+r.dataset.i].id);
-  closePop();
-};
-document.addEventListener('click', (e) => {
-  if (!pop.contains(e.target) && e.target !== $('#projBtn')) closePop();
-});
 document.addEventListener('keydown', (e) => {
+  if ($('#modal').classList.contains('show')) {
+    if (e.key === 'Escape') closeModal();
+    return;
+  }
   if (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
-    if ($('#scrim').classList.contains('show')) return;
-    pop.classList.contains('show') ? closePop() : openPop();
+    toggleSearch(true);
   }
   if (e.key === 'Escape') {
-    closePop();
-    closeSheet();
-    closeModal();
+    if (document.activeElement === search) toggleSearch(false);
+    else closePanel();
   }
 });
-$('#popAdd').onclick = () => {
-  closePop();
-  openModal();
-};
-$('#popSet').onclick = () => {
-  closePop();
-  openSheet();
-};
-$('#settingsBtn').onclick = openSheet;
+$('#addProject').onclick = openModal;
+$('#settingsBtn').onclick = openSettings;
+$('#scrim').onclick = closeModal;
 const mSel = { codex: 1, claude: 1, antigravity: 1, opencode: 0 };
 function openModal() {
   $('#mName').value = '';
   $('#mPath').value = '';
   renderChk();
+  $('#app').inert = true;
   $('#modal').classList.add('show');
   $('#scrim').classList.add('show');
   setTimeout(() => $('#mName').focus(), 20);
 }
 function closeModal() {
   $('#modal').classList.remove('show');
-  if (!$('#sheet').classList.contains('show')) $('#scrim').classList.remove('show');
+  $('#app').inert = false;
+  $('#scrim').classList.remove('show');
 }
 function renderChk() {
   $('#mAgents').innerHTML = AG.map(
@@ -614,6 +611,13 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
   p.spans.push(...p.turns);
   p.dels = briefs.map((b) => {
     const t = sec(b.createdMs);
+    // Only attribute a source if the note cites a session in this snapshot.
+    const citation = b.body.match(/\n来源：([^\n]*)\n<\/context-agent-note>$/)?.[1] || '';
+    const sources = new Set(
+      (citation.match(/[a-f0-9]{64}/g) || [])
+        .filter((id) => id !== b.sessionId && sessions.has(id))
+        .map((id) => sessions.get(id)),
+    );
     // Phase 1 reports invalidations in batches. Don't let older, undated crosses
     // keep moving with the live edge once the history has rolled off.
     const invalidation = events.find(
@@ -627,8 +631,11 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
       id: briefKey(b),
       bid: b.id,
       t,
+      source: sources.size === 1 ? [...sources][0] : null,
       target: b.agent,
       summary: summary(b.body),
+      echoedMs: events.findLast((e) => e.type === 'brief_echoed' && e.id === b.id && e.atMs >= b.createdMs)
+        ?.atMs,
       claimAt: b.claimedMs == null ? null : sec(b.claimedMs),
       invAt:
         b.state === 'invalidated' && invalidation
@@ -642,7 +649,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
     completed = new Map();
   const spanKey = (e) => JSON.stringify([e.type, e.sessionId, e.turnId, e.atMs, e.id]);
   const activity = (e, ref, html, chip = '', who = 'ca') =>
-    p.events.push({ t: sec(e.atMs), ref, html, chip, who });
+    p.events.push({ t: sec(e.atMs), ref, html, chip, who, doc: e.path || e.written?.[0] });
   for (const e of events) {
     const t = sec(e.atMs),
       turn = byTurn.get(turnKey(e)),
@@ -688,15 +695,26 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
         completed.set(ref, id);
         open.delete(key);
         if (turn) turn.result = e.written.length ? '已整理' : 'silent';
-        if (e.id && startId) {
+        if (startId) {
           const start = p.events.findLast((row) => row.ref === startId);
-          if (start) start.ref = id;
+          if (start) {
+            start.ref = id;
+            start.doc = e.written?.[0];
+          }
         }
         const text =
           e.type === 'curate_done'
-            ? '整理记忆 · ' + esc(label) + ' ' + e.written.map((x) => '<code>' + esc(x) + '</code>').join(' ')
+            ? '整理记忆 · ' +
+              esc(label) +
+              ' ' +
+              e.written.map((x) => '<code data-doc="' + esc(x) + '">' + esc(x) + '</code>').join(' ')
             : '简报 ' + esc(briefLabel(e.id)) + (target ? ' → ' + AGM[target].name : '');
-        activity(e, id, text, e.changes ? e.changes.map(delta).join(' ') : stateTxt(e.id ? 'ready' : 'silent'));
+        activity(
+          e,
+          id,
+          text,
+          e.changes ? e.changes.map(delta).join(' ') : stateTxt(e.id ? 'ready' : 'silent'),
+        );
         break;
       }
       case 'brief_claimed':
@@ -784,14 +802,14 @@ function tipHtml({ k, o }) {
 cv.addEventListener('click', () => {
   if (!tipHit) return;
   const { o } = tipHit;
-  if (o.doc && !editing) selectDoc(o.doc);
+  if (o.doc) openDoc(o.doc);
   if (view.dels.some((d) => d.id === o.id)) {
-    expanded.add(o.id);
+    showBrief(o.id);
     setLeft('briefs');
   } else setLeft(o.id.startsWith('t:') ? 'turns' : 'feed');
   renderLeft();
   highlightRows(o.id);
-  $('#left .hl')?.scrollIntoView({ block: 'center' });
+  $('#left .hl')?.scrollIntoView({ container: 'nearest', block: 'center' });
 });
 
 function refreshLanes() {
@@ -836,18 +854,18 @@ function renderLeft() {
     L.innerHTML =
       view.events.map((e, i) => evRow(e, count > 0 && i < view.events.length - count)).join('') ||
       '<div class="empty">暂无活动，等待第一个回合。</div>';
-    if (count && before > 4) L.scrollTop = before + 34 * (view.events.length - count);
+    if (count && before > 4 && view.events.length)
+      L.scrollTop = before + L.querySelector('.ev').offsetHeight * (view.events.length - count);
   } else if (leftTab === 'briefs') {
     L.innerHTML =
       '<div class="th br-grid"><span>简报</span><span>路由</span><span>状态</span><span>等待</span><span>内容</span></div>' +
       (view.dels
         .map(
           (d, i) =>
-            `<div class="br-row br-grid" data-r="${esc(d.id)}">
-        <span class="cell m">${esc(briefLabel(d.bid))}</span><span class="route">CA <i>→</i>${AGM[d.target].m}</span>
+            `<button class="br-row br-grid" data-r="${esc(d.id)}">
+        <span class="cell m">${esc(briefLabel(d.bid))}</span><span class="route">${AGM[d.source]?.m || 'CA'} <i>→</i>${AGM[d.target].m}</span>
         <span class="chip">${stateTxt(d.state)}</span><span class="cell m" data-wait="${i}">${waitText(d)}</span>
-        <span class="cell">${md(d.summary)}</span></div>` +
-            (expanded.has(d.id) ? `<div class="payload"><pre>${esc(d.body)}</pre></div>` : ''),
+        <span class="cell">${md(d.summary)}</span></button>`,
         )
         .join('') || '<div class="empty">还没有生成简报。</div>');
   } else {
@@ -878,65 +896,144 @@ $('#left').onmouseleave = () => {
   highlightRows(null);
 };
 $('#left').onclick = (e) => {
-  const id = e.target.closest('.br-row')?.dataset.r;
-  if (id) {
-    expanded.has(id) ? expanded.delete(id) : expanded.add(id);
-    renderLeft();
+  const doc = e.target.closest('[data-doc]')?.dataset.doc;
+  const ref = e.target.closest('[data-r]')?.dataset.r;
+  if (doc) openDoc(doc);
+  else if (ref?.startsWith('b:')) {
+    if (view.dels.some((d) => d.id === ref)) showBrief(ref);
+    else toast('简报已超出最近 50 条记录');
   }
 };
 
 // Keep the editor mounted across snapshots. A write from another session must
 // neither move focus to a new tab nor silently replace a draft.
 const cold = '.cold-start.txt';
-let activeDoc,
+const coreDocs = ['OVERVIEW.md', 'decisions.md', 'pitfalls.md', cold];
+let activeDoc = coreDocs[0],
   editing,
-  follow = true,
-  revisionHighlight;
+  follow = true;
+const revisions = new Map();
 const drafts = new Map();
 const docByPath = (path) => view.docs.find((d) => d.path === path);
-$('#docTabs').onwheel = (e) => {
-  if (!e.deltaX) $('#docTabs').scrollLeft += e.deltaY;
-};
-function renderDocTabs() {
-  const paths = view.docs.map((d) => d.path);
-  if (editing && !paths.includes(activeDoc)) paths.unshift(activeDoc);
-  $('#docTabs').innerHTML = paths
+const docsVisible = () => !panel.inert && panel.dataset.mode === 'docs';
+
+function updateChips() {
+  // Keep a newly written topic reachable from the header even with the drawer closed.
+  const paths = coreDocs.concat([...revisions.keys()].filter((p) => !coreDocs.includes(p)));
+  const chips = $('#docChips');
+  chips.innerHTML = paths
     .map(
-      (path, i) =>
-        `<button class="tab doc${path === activeDoc ? ' on' : ''}${path === revisionHighlight?.path ? ' writing' : ''}" data-doc="${i}">${esc(path)}<span class="w"></span></button>`,
+      (p) => `<button class="doc-chip${revisions.has(p) ? ' writing' : ''}"
+    title="${esc(p)}" data-doc="${esc(p)}" aria-pressed="${docsVisible() && activeDoc === p}"
+    ${selected() ? '' : 'disabled'}>${esc(p)}</button>`,
     )
     .join('');
-  $('#docTabs .on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+}
+function renderDocTabs() {
+  updateChips();
+  const paths = new Set([...coreDocs, ...view.docs.map((d) => d.path)]);
+  if (editing) paths.add(activeDoc);
+  $('#docTabs').innerHTML = [...paths]
+    .map(
+      (path) =>
+        `<button class="tab doc${path === activeDoc ? ' on' : ''}${revisions.has(path) ? ' writing' : ''}"
+      data-doc="${esc(path)}" title="${esc(path)}">${esc(path)}<span class="w"></span></button>`,
+    )
+    .join('');
+  if (docsVisible())
+    $('#docTabs .on')?.scrollIntoView({ container: 'nearest', inline: 'nearest', block: 'nearest' });
   $('#editBtn').hidden = !selected() || activeDoc === cold;
   $('#editBtn').textContent = editing ? '保存' : '编辑';
   $('#cancelEdit').hidden = !editing;
 }
-function selectDoc(path) {
-  if (!docByPath(path) || editing) return;
+async function openDoc(path) {
+  if (editing && path !== activeDoc && !(await saveEdit())) {
+    showPanel('docs');
+    return;
+  }
+  const changed = path !== activeDoc;
   activeDoc = path;
-  $('#docWrap').scrollTop = 0;
-  renderDoc();
+  showPanel('docs');
+  if (changed) {
+    $('#docWrap').scrollTop = 0;
+    renderDoc();
+  }
 }
-$('#docTabs').onclick = async (e) => {
-  const b = e.target.closest('[data-doc]');
-  if (!b || b.classList.contains('on')) return;
-  const path = b.textContent;
-  if (!editing || (await saveEdit())) selectDoc(path);
-};
+for (const bar of [$('#docTabs'), $('#docChips')]) {
+  bar.onwheel = (e) => {
+    if (!e.deltaX) bar.scrollLeft += e.deltaY;
+  };
+  bar.onclick = (e) => {
+    const b = e.target.closest('[data-doc]');
+    if (b) openDoc(b.dataset.doc);
+  };
+}
 $('#followBtn').onclick = () => {
   follow = !follow;
+  $('#followBtn').setAttribute('aria-pressed', String(follow));
   $('#followTg').classList.toggle('on', follow);
 };
+// Align repeated lines in short edits. Bound the matrix for large rewrites.
+function renderDiff(old, content, line) {
+  const split = (s) => (s ? s.replace(/\r?\n$/, '').split(/\r?\n/) : []);
+  const next = split(content);
+  if (old == null) return next.map((text) => line(text, '')).join('');
+  const before = split(old);
+  let i = 0;
+  while (i < before.length && before[i] === next[i]) i++;
+  let end = before.length,
+    stop = next.length;
+  while (end > i && stop > i && before[end - 1] === next[stop - 1]) {
+    end--;
+    stop--;
+  }
+  const html = next.slice(0, i).map((text) => line(text, ''));
+  const a = before.slice(i, end),
+    b = next.slice(i, stop);
+  const width = b.length + 1,
+    cells = (a.length + 1) * width;
+  if (cells <= 1000000 && a.length && b.length) {
+    const kept = new Uint32Array(cells);
+    for (let x = a.length - 1; x >= 0; x--) {
+      for (let y = b.length - 1; y >= 0; y--) {
+        const k = x * width + y;
+        kept[k] = a[x] === b[y] ? 1 + kept[k + width + 1] : Math.max(kept[k + 1], kept[k + width]);
+      }
+    }
+    let x = 0,
+      y = 0;
+    while (x < a.length || y < b.length) {
+      const k = x * width + y;
+      if (a[x] === b[y]) {
+        html.push(line(b[y++], ''));
+        x++;
+      } else if (y === b.length || (x < a.length && kept[k + width] >= kept[k + 1])) {
+        html.push(line(a[x++], 'struck'));
+      } else html.push(line(b[y++], 'added'));
+    }
+  } else {
+    for (const text of a) html.push(line(text, 'struck'));
+    for (const text of b) html.push(line(text, 'added'));
+  }
+  for (const text of next.slice(stop)) html.push(line(text, ''));
+  return html.join('');
+}
 function renderDoc() {
   renderDocTabs();
   if (editing) return;
   const d = docByPath(activeDoc),
     wrap = $('#docWrap');
-  $('#docMeta').textContent = d ? clock(sec(d.mtimeMs)) : '';
+  $('#docMeta').textContent = d
+    ? '更新于 ' + new Date(d.mtimeMs).toLocaleString('zh-CN') + (activeDoc === cold ? ' · 只读' : '')
+    : '';
   if (!d) {
     wrap.innerHTML =
       '<div class="empty">' +
-      (selected() ? '暂无记忆文档。点击编辑创建 OVERVIEW.md。' : '添加项目后，此处将显示它的记忆文档。') +
+      (!selected()
+        ? '添加项目后，此处将显示它的记忆文档。'
+        : activeDoc === cold
+          ? '尚未生成冷启动缓存。'
+          : '点击编辑创建 ' + esc(activeDoc) + '。') +
       '</div>';
     return;
   }
@@ -947,49 +1044,49 @@ function renderDoc() {
       '</div><div class="cold-note">新会话首次触发 Hook 时注入的内容。</div>';
     return;
   }
-  const old = revisionHighlight?.path === activeDoc ? revisionHighlight.content : undefined;
-  const lines = d.content.split(/\r?\n/),
-    before = old?.split(/\r?\n/) || [];
-  const existing = new Set(before),
-    current = new Set(lines);
+  const old = revisions.get(activeDoc)?.content;
   function line(text, st) {
     const kind = lineKind(text),
       g = st === 'added' ? '+' : st === 'struck' ? '−' : kind === 'li' ? '·' : '';
     const body = text.slice({ h1: 2, h2: 3, li: 2 }[kind] || 0);
     return `<div class="ln ${kind} ${st}"><span class="g">${g}</span><span class="b">${md(body)}</span></div>`;
   }
-  const html = lines.map((t) => line(t, old != null && !existing.has(t) ? 'added' : ''));
-  before.forEach((t, i) => {
-    if (!current.has(t)) html.splice(i, 0, line(t, 'struck'));
-  });
-  wrap.innerHTML = '<div id="doc">' + html.join('') + '</div>';
-  if (follow && old != null) $('#doc .added')?.scrollIntoView({ block: 'nearest' });
+  wrap.innerHTML = '<div id="doc">' + renderDiff(old, d.content, line) + '</div>';
+  if (follow && docsVisible() && old != null)
+    $('#doc .added, #doc .struck')?.scrollIntoView({
+      container: 'nearest',
+      block: 'nearest',
+      behavior: 'smooth',
+    });
 }
 function syncDocs(previous, initial) {
-  if (editing) return;
-  const changed = view.docs.filter(
-    (d) => d.path !== cold && previous.find((x) => x.path === d.path)?.content !== d.content,
-  );
-  if (!docByPath(activeDoc)) activeDoc = docByPath('OVERVIEW.md')?.path || view.docs[0]?.path || 'OVERVIEW.md';
-  if (!initial && changed.length) {
-    const d = changed.sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
-    if (follow && activeDoc !== d.path) {
-      activeDoc = d.path;
+  const changed = view.docs.filter((d) => {
+    const old = previous.find((x) => x.path === d.path);
+    return !old || old.content !== d.content || old.mtimeMs !== d.mtimeMs;
+  });
+  if (!initial && !changed.length && previous.length === view.docs.length) return;
+  if (!initial) {
+    for (const d of changed) {
+      clearTimeout(revisions.get(d.path)?.timer);
+      const timer = setTimeout(() => {
+        revisions.delete(d.path);
+        if (activeDoc === d.path) renderDoc();
+        else renderDocTabs();
+      }, 4500);
+      revisions.set(d.path, { timer, content: previous.find((x) => x.path === d.path)?.content ?? '' });
+    }
+    const latest = changed
+      .filter((d) => d.path !== cold)
+      .sort(
+        (a, b) => Number(a.path === 'index.md') - Number(b.path === 'index.md') || b.mtimeMs - a.mtimeMs,
+      )[0];
+    if (follow && docsVisible() && !editing && latest && latest.path !== activeDoc) {
+      activeDoc = latest.path;
       $('#docWrap').scrollTop = 0;
     }
-    revisionHighlight = { path: d.path, content: previous.find((x) => x.path === d.path)?.content || '' };
-    clearTimeout(syncDocs.timer);
-    syncDocs.timer = setTimeout(() => {
-      revisionHighlight = null;
-      renderDoc();
-    }, 4500);
+    if (docByPath(activeDoc) && !changed.some((d) => d.path === activeDoc)) return renderDocTabs();
   }
-  if (
-    initial ||
-    previous.length !== view.docs.length ||
-    view.docs.some((d, i) => d.path !== previous[i]?.path || d.content !== previous[i]?.content)
-  )
-    renderDoc();
+  renderDoc();
 }
 $('#editBtn').onclick = () => {
   if (editing) return saveEdit();
@@ -1023,10 +1120,11 @@ async function saveEdit() {
   $('#cancelEdit').disabled = true;
   try {
     await api('projects/' + id + '/doc', 'POST', { path: activeDoc, content });
+    await refresh();
+    if (editing !== draft) return false;
     editing = null;
     toast('已保存 ' + activeDoc);
     renderDoc();
-    await refresh();
     return true;
   } catch (error) {
     toast(error.message);
@@ -1039,68 +1137,129 @@ async function saveEdit() {
 }
 
 // Project controls
-function renderPop() {
-  const q = $('#popQ').value.trim().toLowerCase();
-  $('#popList').innerHTML = projects
-    .map((p, i) => {
-      if (![p.name, ...p.paths].some((s) => s.toLowerCase().includes(q))) return '';
-      return `<div class="pi${p.id === selectedId ? ' cur' : ''}" data-i="${i}"><div><div class="n">${esc(p.name)}</div>
-    <div class="pp">${esc(p.paths[0])}</div></div><div class="ags">${AG.map((a) => `<span class="${p.agents.includes(a.id) ? '' : 'x'}">${a.m}</span>`).join('')}</div>
-    <span>${p.id === selectedId ? '✓' : ''}</span></div>`;
-    })
-    .join('');
-  $('#popSet').disabled = !selected();
+function renderProjects() {
+  const q = search.value.trim().toLowerCase();
+  $('#projects').innerHTML =
+    projects
+      .filter((p) => [p.name, ...p.paths].some((s) => s.toLowerCase().includes(q)))
+      .map((p) => {
+        const badges = AG.filter((a) => p.agents.includes(a.id))
+          .map((a) => `<span title="${a.name}">${a.m}</span>`)
+          .join('');
+        return `<button class="project" aria-current="${p.id === selectedId}" data-project="${esc(p.id)}" title="${esc([p.name, ...p.paths].join('\n'))}">
+        <span class="name">${esc(p.name)}</span><span class="ags">${badges}</span>
+        <bdi class="path-label">${esc(p.paths[0])}</bdi></button>`;
+      })
+      .join('') || (q ? '<div class="empty">无匹配项目</div>' : '');
 }
-$('#popQ').onkeydown = (e) => {
-  if (e.key === 'Enter') $('#popList .pi')?.click();
+
+const panel = $('#panel');
+const titles = { docs: '记忆文档', brief: '简报详情', settings: '项目设置', hooks: 'Hook 配置' };
+let briefId;
+function showPanel(mode, body = '') {
+  const docs = mode === 'docs';
+  panel.dataset.mode = mode;
+  $('#panelTitle').textContent = titles[mode];
+  $('#docs').hidden = $('#docTools').hidden = !docs;
+  $('#details').hidden = docs;
+  $('#details').innerHTML = body;
+  $('#details').scrollTop = 0;
+  panel.inert = false;
+  panel.classList.add('open');
+  $('#panelToggle').setAttribute('aria-expanded', 'true');
+  if (docs) renderDocTabs();
+  else updateChips();
+}
+function closePanel() {
+  if (panel.contains(document.activeElement)) $('#panelToggle').focus();
+  panel.inert = true;
+  panel.classList.remove('open');
+  $('#panelToggle').setAttribute('aria-expanded', 'false');
+  updateChips();
+}
+$('#closePanel').onclick = closePanel;
+$('#panelToggle').onclick = () => {
+  if (!panel.inert) closePanel();
+  else if (panel.dataset.mode === 'hooks') showHooks();
+  else if (panel.dataset.mode === 'settings') openSettings();
+  else if (panel.dataset.mode === 'brief' && view.dels.some((d) => d.id === briefId)) showBrief(briefId);
+  else showPanel('docs');
 };
-async function switchProject(id) {
-  if (editing && !(await saveEdit())) return;
-  await refresh(id);
+
+const handle = $('#handle');
+function resizePanel(width) {
+  panel.style.setProperty('--width', Math.max(420, Math.min(720, width)) + 'px');
 }
-function showSheet(title, body) {
-  closePop();
-  $('#sheetTitle').textContent = title;
-  $('#shBody').innerHTML = body;
-  $('#sheet').inert = false;
-  $('#sheet').classList.add('show');
-  $('#scrim').classList.add('show');
-}
-function closeSheet() {
-  $('#sheet').inert = true;
-  $('#sheet').classList.remove('show');
-  $('#scrim').classList.remove('show');
-}
-$('#shClose').onclick = closeSheet;
-$('#scrim').onclick = () => {
-  closeSheet();
-  closeModal();
+handle.onpointerdown = (e) => {
+  if (e.button !== 0) return;
+  handle.setPointerCapture(e.pointerId);
+  panel.classList.add('resizing');
 };
-$('#hookBtn').onclick = () => {
-  if (!status) return;
+handle.onpointermove = (e) => {
+  if (handle.hasPointerCapture(e.pointerId)) resizePanel(innerWidth - e.clientX);
+};
+handle.onlostpointercapture = () => panel.classList.remove('resizing');
+handle.ondblclick = () => panel.style.removeProperty('--width');
+handle.onkeydown = (e) => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  e.preventDefault();
+  resizePanel(panel.offsetWidth + (e.key === 'ArrowLeft' ? 24 : -24));
+};
+
+async function copyText(text) {
+  try {
+    await window.desktop.copyText(text);
+    toast('已复制');
+  } catch {
+    toast('无法复制到剪贴板');
+  }
+}
+function showHooks() {
+  if (!status) return toast('Daemon 未连接');
   const snippets = Object.entries(status.hooks);
-  showSheet(
-    'Hook 配置',
+  showPanel(
+    'hooks',
     snippets
       .map(
         ([id, config], i) => `<div class="fl">
-    <div class="path"><span class="grow">${AGM[id].name}</span><button class="btn line" data-copy="${i}">复制</button></div>
-    <pre>${esc(JSON.stringify(config, null, 2))}</pre></div>`,
+      <div class="path"><strong class="grow">${AGM[id].name}</strong><button class="btn line" data-copy="${i}">复制</button></div>
+      <pre>${esc(JSON.stringify(config, null, 2))}</pre></div>`,
       )
       .join(''),
   );
-  document.querySelectorAll('[data-copy]').forEach(
-    (b) =>
-      (b.onclick = async () => {
-        try {
-          await window.desktop.copyText(JSON.stringify(snippets[b.dataset.copy][1], null, 2));
-          toast('已复制');
-        } catch {
-          toast('无法复制到剪贴板');
-        }
-      }),
+  for (const button of document.querySelectorAll('[data-copy]'))
+    button.onclick = () => copyText(JSON.stringify(snippets[button.dataset.copy][1], null, 2));
+}
+$('#hookBtn').onclick = showHooks;
+
+function showBrief(id) {
+  briefId = id;
+  showPanel(
+    'brief',
+    `<div id="briefMeta"></div>
+    <section class="fl payload"><div class="path">
+      <strong class="grow">原始内容</strong><button class="btn line" id="copyBrief">复制</button>
+    </div><pre></pre></section>`,
   );
-};
+  $('#copyBrief').onclick = () => copyText($('.payload pre').textContent);
+  refreshBrief();
+}
+function refreshBrief() {
+  if (panel.inert || panel.dataset.mode !== 'brief') return;
+  const d = view.dels.find((b) => b.id === briefId);
+  if (!d) return closePanel();
+  const stamp = (ms) => new Date(ms).toLocaleString('zh-CN', { hour12: false });
+  const metadata = `<h2>${AGM[d.source]?.name || 'Context Agent'} <span>→</span> ${AGM[d.target].name}</h2>
+    <dl><dt>简报 ID</dt><dd title="${esc(d.bid)}">${esc(briefLabel(d.bid))}</dd>
+    <dt>状态</dt><dd>${stateTxt(d.state)}</dd>
+    <dt>生成时间</dt><dd>${stamp(d.createdMs)}</dd>
+    <dt>领取时间</dt><dd>${d.claimedMs ? stamp(d.claimedMs) : '—'}</dd>
+    ${d.echoedMs ? `<dt>回显时间</dt><dd>${stamp(d.echoedMs)}</dd>` : ''}</dl>`;
+  $('#briefMeta').innerHTML = metadata;
+  const pre = $('.payload pre');
+  if (pre.textContent !== d.body) pre.textContent = d.body;
+}
+
 function renderAgents() {
   const p = selected();
   if (!p || !$('#agents')) return;
@@ -1145,12 +1304,13 @@ function appendPath(value) {
   };
   $('#paths').append(row);
 }
-function openSheet() {
+function openSettings() {
   const p = selected();
   if (!status) return toast('Daemon 未连接');
   if (!p) return openModal();
-  showSheet(
-    '项目设置',
+  if (!panel.inert && panel.dataset.mode === 'settings') return;
+  showPanel(
+    'settings',
     `<div class="fl"><label>名称</label><input class="inp" id="sName" value="${esc(p.name)}"></div>
     <div class="fl"><label>纳管路径</label><div class="fl" id="paths"></div>
     <button class="btn line" id="addPath">+ 添加路径或 worktree</button></div>
@@ -1216,8 +1376,11 @@ async function mutate(method, data) {
     }
     const path = method === 'POST' ? 'projects' : 'projects/' + p.index;
     const { id } = await api(path, method, data);
-    if (method === 'POST') closeModal();
-    if (method !== 'PATCH' || data.paths) closeSheet();
+    if (method === 'POST') {
+      closeModal();
+      if (!search.hidden) toggleSearch(false);
+    }
+    if (method !== 'PATCH' || data.paths) closePanel();
     await refresh(id);
     toast(method === 'DELETE' ? '已移出管理' : '已保存项目配置');
   } catch (error) {
@@ -1251,7 +1414,9 @@ async function api(path, method = 'GET', body) {
     signal: AbortSignal.timeout(10000),
   });
   if (!res.ok)
-    throw Error(res.status === 400 ? '请求无效，请检查名称、绝对路径或文档内容' : 'Daemon HTTP ' + res.status);
+    throw Error(
+      res.status === 400 ? '请求无效，请检查名称、绝对路径或文档内容' : 'Daemon HTTP ' + res.status,
+    );
   return res.json();
 }
 function updateStatus(next) {
@@ -1261,7 +1426,8 @@ function updateStatus(next) {
   $('#daemonBtn').classList.toggle('off', !status || status.paused);
   $('#daemonTxt').textContent = !status ? '正在重连…' : status.paused ? 'Daemon 已暂停' : 'Daemon 运行中';
   $('#model').textContent = status?.model || status?.provider || (status ? '仅采集' : '');
-  $('#hookBtn').disabled = !status;
+  $('#daemonBtn').disabled = $('#hookBtn').disabled = !status;
+  $('#daemonBtn').title = status?.paused ? '恢复 Daemon' : '暂停 Daemon';
   refreshLanes();
 }
 // Serialize user navigation and SSE refreshes. A burst from the old project
@@ -1287,11 +1453,17 @@ async function loadSnapshot(ticket, preferred, full) {
         selectedId = id;
         view = empty();
         initial = true;
-        expanded.clear();
-        hover = tipHit = revisionHighlight = activeDoc = null;
+        if (panel.dataset.mode !== 'hooks') {
+          closePanel();
+          delete panel.dataset.mode;
+          $('#details').replaceChildren();
+        }
+        hover = tipHit = null;
+        for (const { timer } of revisions.values()) clearTimeout(timer);
+        revisions.clear();
+        activeDoc = coreDocs[0];
         tip.classList.remove('show');
         $('#nowBtn').click();
-        if ($('#sheetTitle').textContent === '项目设置') closeSheet();
         if (editing) {
           drafts.set(editing.id, { doc: editing.path, text: $('#ed').value, original: editing.content });
           editing = null;
@@ -1303,7 +1475,9 @@ async function loadSnapshot(ticket, preferred, full) {
       }
       $('#projName').textContent = selected()?.name || '添加项目';
       $('#projPath').textContent = selected()?.paths[0] || '';
-      renderPop();
+      $('#projPath').title = $('#projPath').textContent;
+      $('#projName').title = $('#projName').textContent;
+      renderProjects();
       renderAgents();
     }
     if (selected()) {
@@ -1312,11 +1486,13 @@ async function loadSnapshot(ticket, preferred, full) {
       const previous = view.docs;
       view = projectView(snapshot);
       syncDocs(previous, initial);
+      refreshBrief();
       if (initial && drafts.has(selectedId)) {
         const draft = drafts.get(selectedId);
         drafts.delete(selectedId);
         activeDoc = draft.doc;
         renderDoc();
+        showPanel('docs');
         $('#editBtn').click();
         $('#ed').value = draft.text;
         editing.content = draft.original;
@@ -1426,6 +1602,9 @@ buildLanes();
 resize();
 renderLeft();
 renderDoc();
-addEventListener('resize', resize);
+new ResizeObserver(() => {
+  resize();
+  draw();
+}).observe(cv);
 requestAnimationFrame(loop);
 connect();

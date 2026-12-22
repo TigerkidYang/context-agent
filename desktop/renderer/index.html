@@ -13,134 +13,260 @@
   </head>
   <body>
     <div id="app">
-      <header class="top">
+      <aside id="sidebar" aria-label="项目侧栏">
         <div class="brand">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
             <rect x="1.5" y="1.5" width="8" height="8" rx="2" stroke="currentColor" stroke-width="1.3" />
             <rect x="6.5" y="6.5" width="8" height="8" rx="2" fill="#ececef" />
           </svg>
-          Context Agent
+          <span>Context Agent</span>
+          <button class="btn icon" id="collapse" title="收起侧栏" aria-label="收起侧栏">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <rect x="1.5" y="2" width="13" height="12" rx="2" />
+              <path d="M6 2v12" />
+            </svg>
+          </button>
         </div>
-        <span class="slash">/</span>
-        <button class="proj-btn" id="projBtn">
-          <span id="projName"></span><span class="p" id="projPath"></span
-          ><svg width="10" height="10" viewBox="0 0 10 10">
-            <path d="M2.5 4l2.5 2.5L7.5 4" stroke="currentColor" fill="none" stroke-width="1.2" />
-          </svg>
+        <div class="project-heading">
+          项目
+          <button class="btn icon" id="searchBtn" title="搜索项目 (Ctrl K)" aria-label="搜索项目">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="7" cy="7" r="4.7" />
+              <path d="m11 11 3 3" />
+            </svg>
+          </button>
+        </div>
+        <input class="inp" id="search" hidden placeholder="搜索项目或路径…" aria-label="搜索项目或路径" />
+        <nav id="projects" aria-label="项目列表"></nav>
+        <button class="btn" id="addProject">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.3"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M8 3v10M3 8h10" /></svg
+          >添加项目
         </button>
-        <div class="grow"></div>
-        <button class="btn line" id="daemonBtn">
-          <span class="led"></span><span id="daemonTxt">连接中…</span
-          ><span class="mono" style="color: var(--fg3)" id="model"></span>
-        </button>
-        <button class="btn" id="settingsBtn">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
-            <path d="M2 4h7M12 4h2M2 12h2M7 12h7" />
-            <circle cx="10.5" cy="4" r="1.6" />
-            <circle cx="5.5" cy="12" r="1.6" /></svg
-          >项目设置
-        </button>
-        <button class="btn" id="hookBtn">Hook 配置</button>
-        <button class="btn" id="kBtn">切换项目 <kbd>Ctrl K</kbd></button>
-      </header>
+        <footer>
+          <button class="btn line off" id="daemonBtn" disabled>
+            <span class="led"></span><span id="daemonTxt">连接中…</span><span id="model"></span>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path class="pause" stroke-width="2" d="M5 4v8M11 4v8" />
+              <path class="play" d="M5 3l8 5-8 5Z" />
+            </svg>
+          </button>
+          <button class="btn" id="hookBtn" disabled>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="m5 5-3 3 3 3m6-6 3 3-3 3M9 3 7 13" /></svg
+            >Hook 配置
+          </button>
+        </footer>
+      </aside>
+      <main>
+        <header class="top">
+          <button class="btn icon" id="expand" title="展开侧栏" aria-label="展开侧栏">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <rect x="1.5" y="2" width="13" height="12" rx="2" />
+              <path d="M6 2v12" />
+            </svg>
+          </button>
+          <div class="project-title"><strong id="projName"></strong><span id="projPath"></span></div>
+          <div id="docChips"></div>
+          <button class="btn" id="settingsBtn" title="项目设置">
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+            >
+              <path d="M2 4h7M12 4h2M2 12h2M7 12h7" />
+              <circle cx="10.5" cy="4" r="1.6" />
+              <circle cx="5.5" cy="12" r="1.6" /></svg
+            ><span>项目设置</span>
+          </button>
+          <button
+            class="btn icon"
+            id="panelToggle"
+            aria-controls="panel"
+            aria-expanded="false"
+            aria-label="切换右侧面板"
+            title="切换右侧面板"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <rect x="1.5" y="2" width="13" height="12" rx="2" />
+              <path d="M10 2v12" />
+            </svg>
+          </button>
+        </header>
+        <div class="workspace">
+          <div class="center">
+            <section class="trace">
+              <div class="trace-head">
+                <span class="h">实时轨迹</span>
+                <div class="stats" id="stats"></div>
+                <div class="grow"></div>
+                <div class="legend">
+                  <span class="lg"
+                    ><i
+                      class="sw"
+                      style="
+                        background: rgba(255, 255, 255, 0.07);
+                        border: 1px solid rgba(255, 255, 255, 0.14);
+                      "
+                    ></i
+                    >回合</span
+                  >
+                  <span class="lg"><i class="sw" style="background: #ececef"></i>整理</span>
+                  <span class="lg"><i class="sw" style="background: rgba(236, 236, 239, 0.55)"></i>简报</span>
+                  <span class="lg"
+                    ><svg width="18" height="8">
+                      <line x1="3" y1="4" x2="18" y2="4" stroke="#f0a53a" stroke-dasharray="3 2" />
+                      <circle cx="3" cy="4" r="2.4" fill="#09090b" stroke="#f0a53a" /></svg
+                    >待领取</span
+                  >
+                  <span class="lg"
+                    ><svg width="18" height="8">
+                      <line x1="3" y1="4" x2="15" y2="4" stroke="rgba(62,207,142,.7)" />
+                      <circle cx="15" cy="4" r="2.8" fill="#3ecf8e" /></svg
+                    >已领取</span
+                  >
+                </div>
+                <div class="seg" id="winSeg">
+                  <button data-w="30">30s</button><button data-w="60" class="on">1m</button
+                  ><button data-w="180">3m</button>
+                </div>
+              </div>
+              <div class="stage" id="stage">
+                <div class="lanes" id="lanes"></div>
+                <canvas id="cv"></canvas>
+                <button class="btn now-btn" id="nowBtn">回到现在 →</button>
+              </div>
+            </section>
 
-      <section class="trace">
-        <div class="trace-head">
-          <span class="h">实时轨迹</span>
-          <div class="stats" id="stats"></div>
-          <div class="grow"></div>
-          <div class="legend">
-            <span class="lg"
-              ><i
-                class="sw"
-                style="background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.14)"
-              ></i
-              >回合</span
-            >
-            <span class="lg"><i class="sw" style="background: #ececef"></i>整理</span>
-            <span class="lg"><i class="sw" style="background: rgba(236, 236, 239, 0.55)"></i>简报</span>
-            <span class="lg"
-              ><svg width="18" height="8">
-                <line x1="3" y1="4" x2="18" y2="4" stroke="#f0a53a" stroke-dasharray="3 2" />
-                <circle cx="3" cy="4" r="2.4" fill="#09090b" stroke="#f0a53a" /></svg
-              >待领取</span
-            >
-            <span class="lg"
-              ><svg width="18" height="8">
-                <line x1="3" y1="4" x2="15" y2="4" stroke="rgba(62,207,142,.7)" />
-                <circle cx="15" cy="4" r="2.8" fill="#3ecf8e" /></svg
-              >已领取</span
-            >
+            <section class="pane" aria-label="项目动态">
+              <div class="bar" id="leftTabs">
+                <button class="tab on" data-t="feed">活动 <span class="c" id="cFeed"></span></button>
+                <button class="tab" data-t="briefs">简报 <span class="c" id="cBriefs"></span></button>
+                <button class="tab" data-t="turns">采集轮次 <span class="c" id="cTurns"></span></button>
+              </div>
+              <div class="scroll" id="left"></div>
+            </section>
           </div>
-          <div class="seg" id="winSeg">
-            <button data-w="30">30s</button><button data-w="60" class="on">1m</button
-            ><button data-w="180">3m</button>
-          </div>
+          <aside id="panel" aria-labelledby="panelTitle" inert>
+            <div
+              id="handle"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调整面板宽度"
+              tabindex="0"
+            ></div>
+            <div class="panel-head">
+              <strong id="panelTitle">记忆文档</strong>
+              <div id="docTools">
+                <button class="follow" id="followBtn" aria-pressed="true">
+                  <span class="tg on" id="followTg"></span>跟随写入
+                </button>
+                <button class="btn" id="cancelEdit" hidden>取消</button>
+                <button class="btn line" id="editBtn">编辑</button>
+              </div>
+              <button class="btn icon" id="closePanel" title="关闭 (Esc)" aria-label="关闭面板">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="m4 4 8 8M4 12l8-8" />
+                </svg>
+              </button>
+            </div>
+            <section id="docs">
+              <div class="bar" id="docTabs"></div>
+              <div class="scroll" id="docWrap"></div>
+              <div id="docMeta"></div>
+            </section>
+            <div class="scroll" id="details" hidden></div>
+          </aside>
         </div>
-        <div class="stage" id="stage">
-          <div class="lanes" id="lanes"></div>
-          <canvas id="cv"></canvas>
-          <button class="btn now-btn" id="nowBtn">回到现在 →</button>
-        </div>
-      </section>
-
-      <section class="bottom">
-        <div class="pane">
-          <div class="bar" id="leftTabs">
-            <button class="tab on" data-t="feed">活动 <span class="c" id="cFeed"></span></button>
-            <button class="tab" data-t="briefs">简报 <span class="c" id="cBriefs"></span></button>
-            <button class="tab" data-t="turns">采集轮次 <span class="c" id="cTurns"></span></button>
-          </div>
-          <div class="scroll" id="left"></div>
-        </div>
-        <div class="pane">
-          <div class="bar">
-            <div id="docTabs" style="display: flex; gap: 2px"></div>
-            <span class="meta" id="docMeta"></span>
-            <div class="grow"></div>
-            <button class="follow" id="followBtn"><span class="tg on" id="followTg"></span>跟随写入</button>
-            <button class="btn" id="cancelEdit" hidden>取消</button><button class="btn" id="editBtn">编辑</button>
-          </div>
-          <div class="scroll" id="docWrap"><div id="doc"></div></div>
-        </div>
-      </section>
+      </main>
     </div>
 
     <div class="tip" id="tip"></div>
     <div role="status" class="toast" id="toast"></div>
 
-    <div class="pop" id="pop">
-      <input class="q" id="popQ" placeholder="搜索已纳管项目…" />
-      <div id="popList"></div>
-      <div class="pop-foot">
-        <button class="pa" id="popAdd">
-          <svg width="13" height="13" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.4">
-            <path d="M8 3v10M3 8h10" /></svg
-          >添加项目到白名单
-        </button>
-        <button class="pa" id="popSet">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
-            <path d="M2 4h7M12 4h2M2 12h2M7 12h7" />
-            <circle cx="10.5" cy="4" r="1.6" />
-            <circle cx="5.5" cy="12" r="1.6" /></svg
-          >当前项目设置
-        </button>
-      </div>
-    </div>
-
     <div class="scrim" id="scrim"></div>
-    <aside class="sheet" id="sheet" inert>
-      <div class="sh-head">
-        <span id="sheetTitle">项目设置</span><button class="btn" id="shClose">关闭</button>
-      </div>
-      <div class="sh-body" id="shBody"></div>
-    </aside>
-
-    <div class="modal" id="modal">
+    <div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="添加项目">
       <div class="md-head">添加项目</div>
       <div class="md-sub">只有加入白名单的项目和勾选的 Agent 会被采集与同步，其余一律不可见。</div>
       <div class="md-body">
-        <div class="fl"><label>名称</label><input class="inp" id="mName" placeholder="payment-gateway" /></div>
+        <div class="fl">
+          <label>名称</label><input class="inp" id="mName" placeholder="payment-gateway" />
+        </div>
         <div class="fl">
           <label>路径</label>
           <div class="path">

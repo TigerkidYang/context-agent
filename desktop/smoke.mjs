@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  existsSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -42,7 +50,9 @@ async function openPage(connection) {
       '--disable-background-networking',
       '--disable-default-apps',
       '--disable-gpu',
-      ...(process.env.CA_SINGLE_PROCESS ? ['--single-process', '--in-process-gpu', '--js-flags=--jitless'] : []),
+      ...(process.env.CA_SINGLE_PROCESS
+        ? ['--single-process', '--in-process-gpu', '--js-flags=--jitless']
+        : []),
       '--window-size=1440,900',
       '--user-data-dir=' + profile,
       '--remote-debugging-port=0',
@@ -68,7 +78,8 @@ async function openPage(connection) {
   ).json();
   ws = new WebSocket(tabs.find((t) => t.type === 'page').webSocketDebuggerUrl);
   await once(ws, 'open', { signal: AbortSignal.timeout(5000) });
-  let seq = 0, loaded = false;
+  let seq = 0,
+    loaded = false;
   const calls = new Map();
   ws.onclose = () => {
     for (const { reject } of calls.values()) reject(Error('Browser disconnected'));
@@ -122,7 +133,9 @@ async function openPage(connection) {
 try {
   mkdirSync(repo);
   mkdirSync(join(host, 'projects'), { recursive: true });
-  const runtime = process.env.CA_TEST_ELECTRON ? createRequire(import.meta.url)('electron') : process.execPath;
+  const runtime = process.env.CA_TEST_ELECTRON
+    ? createRequire(import.meta.url)('electron')
+    : process.execPath;
   daemon = spawn(
     runtime,
     [
@@ -166,7 +179,32 @@ try {
   const click = (sel) => evaluate('document.querySelector(' + JSON.stringify(sel) + ').click()');
   await wait('!!document.querySelector("#first")');
   assert.equal(await evaluate('document.querySelectorAll(".lane").length'), 5);
-  await click('#first');
+  const panelIs = (mode) =>
+    wait(
+      `!document.querySelector('#panel').inert && document.querySelector('#panel').dataset.mode === "${mode}"`,
+    );
+  const escape = () => call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
+  const closed = () =>
+    wait(
+      'document.querySelector("#panel").inert && document.querySelector("#panel").getBoundingClientRect().left >= innerWidth - 1',
+    );
+  const capture = async (suffix = '') => {
+    if (process.env.CA_SCREENSHOT) {
+      const file = suffix
+        ? process.env.CA_SCREENSHOT.replace(/\.png$/i, '') + suffix + '.png'
+        : process.env.CA_SCREENSHOT;
+      writeFileSync(file, Buffer.from((await call('Page.captureScreenshot')).data, 'base64'));
+    }
+  };
+  await closed();
+  await wait(
+    'document.querySelector("#sidebar").offsetWidth === 236 && document.querySelector(".top").offsetHeight === 46',
+  );
+  await click('#collapse');
+  await wait('document.querySelector(".center").offsetWidth === innerWidth');
+  await click('#expand');
+  await wait('document.querySelector("#sidebar").getBoundingClientRect().left === 0');
+  await click('#addProject');
   await click('#pick');
   await wait('!!document.querySelector("#mPath").value');
   await click('#mOk');
@@ -174,10 +212,17 @@ try {
   const [{ id }] = await api('projects');
   const base = 'projects/' + id;
   await wait('!mutating');
+  await wait('document.querySelector(".project").textContent.includes("repo")');
   await click('#hookBtn');
-  await click('[data-copy]');
-  assert.deepEqual(JSON.parse(await evaluate('window.copied')), (await api('status')).hooks.claude);
-  await click('#shClose');
+  await panelIs('hooks');
+  const hooks = Object.values((await api('status')).hooks);
+  assert.equal(hooks.length, 3);
+  for (const [i, snippet] of hooks.entries()) {
+    await click(`[data-copy="${i}"]`);
+    assert.deepEqual(JSON.parse(await evaluate('window.copied')), snippet);
+  }
+  await escape();
+  await closed();
   await click('.lane[data-a=codex]');
   await until(async () => !(await api('projects'))[0].agents.includes('codex'), 'lane patch');
   await wait('!mutating');
@@ -186,6 +231,14 @@ try {
   await wait('document.querySelector("#daemonTxt").textContent.includes("暂停")');
   await api('daemon/resume', {});
   await wait('document.querySelector("#daemonTxt").textContent.includes("运行")');
+  const chip = (path) => click(`#docChips [data-doc="${path}"]`);
+  await chip('OVERVIEW.md');
+  await panelIs('docs');
+  await wait('document.querySelector("#panel").getBoundingClientRect().right <= innerWidth + 1');
+  assert.equal(
+    await evaluate('document.querySelector("#panel").offsetHeight'),
+    await evaluate('innerHeight - 46'),
+  );
   await click('#editBtn');
   await evaluate('document.querySelector("#ed").value="# Summary\\n- First"');
   await click('#editBtn');
@@ -194,14 +247,44 @@ try {
     (await api(base + '/snapshot')).docs.find((d) => d.path === 'OVERVIEW.md').content,
     '# Summary\n- First',
   );
+  await click('#followBtn');
+  await api(base + '/doc', { path: 'pitfalls.md', content: '- Before' });
+  await wait('!!document.querySelector("#docChips .writing[data-doc=\\"pitfalls.md\\"]")');
+  assert.equal(await evaluate('activeDoc'), 'OVERVIEW.md');
+  await click('#followBtn');
   await api(base + '/doc', { path: 'nested/test.md', content: '# Changed over SSE\n- <b>literal</b>' });
   await wait('document.querySelector("#doc")?.textContent.includes("<b>literal</b>")');
   await wait('document.querySelector("#docTabs").textContent.includes(".cold-start.txt")');
-  const claim = await requestIpc(data, { op: 'claim', agent: 'claude', cwd: repo, sessionId: 'target' }, 3000);
+  await click('#docTabs [data-doc="pitfalls.md"]');
+  await wait('activeDoc==="pitfalls.md"');
+  await click('#closePanel');
+  await closed();
+  await api(base + '/doc', { path: 'pitfalls.md', content: '- After' });
+  await wait('docByPath("pitfalls.md")?.content === "- After" && panel.inert');
+  await chip('pitfalls.md');
+  await wait(
+    'document.querySelector("#doc .struck")?.textContent.includes("Before") && document.querySelector("#doc .added")?.textContent.includes("After")',
+  );
+  await chip('.cold-start.txt');
+  await wait('!!document.querySelector(".cold") && document.querySelector("#editBtn").hidden');
+  await click('#panelToggle');
+  await closed();
+  const claim = await requestIpc(
+    data,
+    { op: 'claim', agent: 'claude', cwd: repo, sessionId: 'target' },
+    3000,
+  );
   await click('[data-t=briefs]');
   await wait('!!document.querySelector(".br-row")');
   await click('.br-row');
   assert.equal(await evaluate('document.querySelector(".payload pre").textContent'), claim.body);
+  await panelIs('brief');
+  assert.match(
+    await evaluate('document.querySelector("#briefMeta").textContent'),
+    /Context Agent → Claude Code/,
+  );
+  await click('#copyBrief');
+  assert.equal(await evaluate('window.copied'), claim.body);
   assert.match(claim.body, /<context-agent-note/);
   appendFileSync(
     join(host, 'projects', 'target.jsonl'),
@@ -213,6 +296,27 @@ try {
     }) + '\n',
   );
   await wait('!!document.querySelector(".br-row .s-echoed")');
+  await wait('!!document.querySelector("#briefMeta .s-echoed")');
+  await wait('panel.getBoundingClientRect().right<=innerWidth+1');
+  await capture('-brief');
+  await click('#closePanel');
+  await closed();
+  // Exercise canvas hit testing using geometry produced by the real trace.
+  async function clickTrace(condition) {
+    await wait('hits.some(h => ' + condition + ')');
+    await evaluate(`(() => {
+      const h = hits.find(h => ${condition}), r = cv.getBoundingClientRect();
+      const at = {clientX:r.left+(h.x1+h.x2)/2, clientY:r.top+(h.y1+h.y2)/2};
+      cv.dispatchEvent(new MouseEvent('mousemove', at));
+      cv.dispatchEvent(new MouseEvent('click', at));
+      cv.dispatchEvent(new MouseEvent('mouseleave'));
+    })()`);
+  }
+  await clickTrace('h.k==="del"');
+  await panelIs('brief');
+  assert.equal(await evaluate('document.querySelector(".payload pre").textContent'), claim.body);
+  await escape();
+  await closed();
   const turn = (role, content) =>
     appendFileSync(
       join(host, 'projects', 'test.jsonl'),
@@ -223,6 +327,8 @@ try {
         message: { role, content, stop_reason: role === 'assistant' ? 'end_turn' : null },
       }) + '\n',
     );
+  await chip('pitfalls.md');
+  await panelIs('docs');
   await click('[data-t=turns]');
   turn('user', 'must use real SSE');
   await wait('document.querySelector(".tr-row")?.textContent.includes("进行中")');
@@ -230,6 +336,9 @@ try {
   turn('assistant', 'done');
   await wait('document.querySelector(".tr-row")?.textContent.includes("已整理")');
   await wait('hits.some(h=>h.o.kind==="curate"&&h.o.end!=null)');
+  await wait('document.querySelector("#doc .added")?.textContent.includes("must use real SSE")');
+  await escape();
+  await closed();
   await click('[data-t=feed]');
   await evaluate(
     'document.querySelector(".ev[data-r^=\\\"t:\\\"]").dispatchEvent(new MouseEvent("mouseover",{bubbles:true}))',
@@ -248,21 +357,72 @@ try {
   await click('[data-w="30"]');
   await wait('win===30&&viewOff===0');
   await wait('document.querySelector("#left").textContent.includes("整理记忆")');
-  if (process.env.CA_SCREENSHOT)
-    writeFileSync(process.env.CA_SCREENSHOT, Buffer.from((await call('Page.captureScreenshot')).data, 'base64'));
+
   await evaluate('cv.dispatchEvent(new MouseEvent("mouseleave"))');
+  await capture();
+  await clickTrace('h.o.kind==="curate" && h.o.doc');
+  await panelIs('docs');
+  assert.equal(await evaluate('activeDoc'), await evaluate('view.spans.find(s=>s.kind==="curate").doc'));
+  await click('.ev [data-doc="OVERVIEW.md"]');
+  await wait('activeDoc==="OVERVIEW.md"');
+  await panelIs('docs');
+  await wait('document.querySelector("#panel").getBoundingClientRect().right <= innerWidth + 1');
+  await capture('-docs');
+  const size = (width, height) =>
+    call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  const mouse = (type, x, buttons) =>
+    call('Input.dispatchMouseEvent', { type, x, y: 250, buttons, button: 'left', clickCount: 1 });
+  const edge = await evaluate('panel.getBoundingClientRect().left');
+  await mouse('mousePressed', edge, 1);
+  await mouse('mouseMoved', edge - 40, 1);
+  await mouse('mouseReleased', edge - 40, 0);
+  await wait('panel.offsetWidth===540 && W===cv.offsetWidth');
+  await size(1050, 680);
+  await wait('innerWidth===1050 && W===cv.offsetWidth');
+  assert.ok(
+    await evaluate(`['.top','.center','#left','.trace-head','#docs'].every(s=>{
+    const node=document.querySelector(s);
+    return node.scrollWidth<=node.clientWidth;
+  })`),
+  );
+  await capture('-compact');
+  await size(1440, 900);
+  await click('#editBtn');
+  await evaluate('document.querySelector("#ed").value="unsaved draft"');
+  await click('#hookBtn');
+  await chip('OVERVIEW.md');
+  await wait('document.querySelector("#ed").value==="unsaved draft"');
+  await click('#cancelEdit');
+  await click('.ev[data-doc="nested/test.md"]');
+  await wait('activeDoc==="nested/test.md"');
+  await click('.ev[data-r^="b:"]');
+  await panelIs('brief');
   await click('#settingsBtn');
-  await wait('document.querySelector("#sheet").getBoundingClientRect().right<=innerWidth+1');
+  await panelIs('settings');
+  await capture('-settings');
   await click('#agents [data-a=codex]');
   await until(async () => (await api('projects'))[0].agents.includes('codex'), 'settings patch');
   await wait('!mutating');
   await click('#addPath');
+  await click('#paths .path:last-child button');
+  assert.equal(await evaluate('document.querySelector("#paths .path:last-child input").value'), repo);
   await evaluate(
     'document.querySelector("#paths .path:last-child input").value=' + JSON.stringify(join(root, 'worktree')),
   );
   await click('#apply');
   await until(async () => (await api('projects'))[0].paths.length === 2, 'path patch');
-  await wait('!mutating && !document.querySelector("#sheet").classList.contains("show")');
+  await wait('!mutating');
+  await closed();
+  await click('#addProject');
+  await evaluate('document.querySelector("#mName").value="second"');
+  await evaluate('document.querySelector("#mPath").value=' + JSON.stringify(join(root, 'second')));
+  await click('#mOk');
+  await wait('!mutating && document.querySelector("#projName").textContent==="second"');
+  await click(`[data-project="${id}"]`);
+  await wait('selectedId === ' + JSON.stringify(id) + ' && !initial');
+  await click('#settingsBtn');
+  await click('#rmProj');
+  await wait('!mutating && document.querySelector("#projName").textContent==="second"');
   await click('#settingsBtn');
   await click('#rmProj');
   await wait('!!document.querySelector("#first")');
