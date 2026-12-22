@@ -5,7 +5,11 @@ export function hooksConfig(dir: string, agent: string) {
   const quote = (value: string) =>
     process.platform === 'win32' ? '"' + value + '"' : "'" + value.replaceAll("'", "'\"'\"'") + "'";
   const hook = fileURLToPath(new URL('./entry/hook.js', import.meta.url));
-  const command = [
+  // Hook hosts do not inherit the environment of a desktop-started daemon.
+  const nodeMode = process.versions.electron
+    ? process.platform === 'win32' ? 'set "ELECTRON_RUN_AS_NODE=1" && ' : 'ELECTRON_RUN_AS_NODE=1 '
+    : '';
+  const command = nodeMode + [
     quote(process.execPath),
     quote(hook),
     '--agent',

@@ -45,6 +45,19 @@ export async function serveUi(store: Store, port: number, controls: Controls) {
   rejectLink(file);
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    // Sandboxed desktop pages loaded from file: have an opaque origin. Only the
+    // preflight is anonymous. Reads, mutations and SSE still require the token.
+    const origin = req.headers.origin;
+    if (origin === 'null' || origin === 'file://') {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, {
+          'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE',
+          'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+        });
+        return res.end();
+      }
+    }
     const send = (data: unknown, status = 200) => {
       const json = encode(data);
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });

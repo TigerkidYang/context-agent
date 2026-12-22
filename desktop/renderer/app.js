@@ -1,0 +1,1431 @@
+// Ship the prototype's typography locally. Plain-browser smoke runs use the
+// same system fallbacks as the prototype when the web fonts aren't installed.
+if (navigator.userAgent.includes('Electron/')) {
+  for (const family of ['Geist', 'Geist Mono']) {
+    const slug = family.toLowerCase().replace(' ', '-');
+    const file = '../node_modules/@fontsource-variable/' + slug + '/files/' + slug + '-latin-wght-normal.woff2';
+    document.fonts.add(new FontFace(family, 'url("' + file + '")', { weight: '100 900', display: 'swap' }));
+  }
+}
+
+const $ = (s) => document.querySelector(s);
+const AG = [
+  { id: 'codex', name: 'Codex', m: 'CX' },
+  { id: 'claude', name: 'Claude Code', m: 'CC' },
+  { id: 'antigravity', name: 'Antigravity', m: 'AG' },
+  { id: 'opencode', name: 'OpenCode', m: 'OC' },
+];
+const AGM = Object.fromEntries(AG.map((a) => [a.id, a]));
+const LI = { codex: 0, claude: 1, antigravity: 2, opencode: 3, ca: 4 };
+const esc = (s) =>
+  String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const md = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+
+const BASE = Date.now();
+const sec = (ms) => (ms - BASE) / 1000;
+let NOW = 0,
+  pauses = [];
+const clock = (t) => new Date(BASE + t * 1000).toTimeString().slice(0, 8);
+const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+/* ---------------- canvas trace ---------------- */
+const cv = $('#cv'),
+  cx = cv.getContext('2d');
+let W = 0,
+  H = 0,
+  lanes = [],
+  hits = [],
+  win = 60,
+  viewOff = 0,
+  hover = null;
+const AX = 28;
+const SANS = 'Geist,"PingFang SC","Microsoft YaHei",sans-serif',
+  MONO = '"Geist Mono",Consolas,monospace';
+function mkPattern(col) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 8;
+  const g = c.getContext('2d');
+  g.strokeStyle = col;
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(-1, 9);
+  g.lineTo(9, -1);
+  g.stroke();
+  return cx.createPattern(c, 'repeat');
+}
+const HATCH = mkPattern('rgba(255,255,255,.05)'),
+  STRIPE = mkPattern('rgba(0,0,0,.22)');
+function resize() {
+  const r = cv.getBoundingClientRect(),
+    dpr = Math.min(2, devicePixelRatio || 1);
+  W = r.width;
+  H = r.height;
+  cv.width = Math.round(W * dpr);
+  cv.height = Math.round(H * dpr);
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const n = 5,
+    lh = (H - AX - 6) / n;
+  lanes = [];
+  for (let i = 0; i < n; i++) lanes.push({ top: AX + i * lh, h: lh });
+  document.querySelectorAll('.lane').forEach((el) => {
+    const L = lanes[LI[el.dataset.a]];
+    el.style.top = L.top + 'px';
+    el.style.height = L.h + 'px';
+  });
+}
+function rr(x, y, w, h, r) {
+  cx.beginPath();
+  cx.roundRect(x, y, Math.max(w, 1), h, Math.min(r, w / 2, h / 2));
+}
+function hline(x1, x2, y) {
+  cx.beginPath();
+  cx.moveTo(x1, y);
+  cx.lineTo(x2, y);
+  cx.stroke();
+}
+function vline(x, y1, y2) {
+  cx.beginPath();
+  cx.moveTo(x, y1);
+  cx.lineTo(x, y2);
+  cx.stroke();
+}
+function clipText(t, x, y, w, col, font) {
+  if (w < 26) return;
+  cx.save();
+  cx.beginPath();
+  cx.rect(x, y - 10, w, 20);
+  cx.clip();
+  cx.fillStyle = col;
+  cx.font = font;
+  cx.textBaseline = 'middle';
+  cx.textAlign = 'left';
+  cx.fillText(t, x, y);
+  cx.restore();
+}
+
+function draw() {
+  const p = view;
+  cx.clearRect(0, 0, W, H);
+  hits = [];
+  const nowX = W - 64,
+    pps = (nowX - 10) / win,
+    tN = NOW - viewOff,
+    X = (t) => nowX - (tN - t) * pps,
+    t0 = tN - win - 2;
+  cx.fillStyle = 'rgba(255,255,255,.012)';
+  cx.fillRect(nowX, AX, W - nowX, H - AX);
+  cx.fillStyle = 'rgba(255,255,255,.016)';
+  cx.fillRect(0, lanes[4].top, W, lanes[4].h);
+  cx.strokeStyle = 'rgba(255,255,255,.045)';
+  cx.lineWidth = 1;
+  for (let i = 1; i < 5; i++) {
+    const y = Math.round(lanes[i].top) + 0.5;
+    if (i === 4) {
+      cx.strokeStyle = 'rgba(255,255,255,.075)';
+    }
+    hline(0, W, y);
+  }
+  hline(0, W, AX + 0.5);
+  const step = win <= 30 ? 5 : win <= 60 ? 10 : 30,
+    nx = X(NOW);
+  cx.font = '10px ' + MONO;
+  cx.textAlign = 'center';
+  cx.textBaseline = 'middle';
+  for (let t = Math.ceil(t0 / step) * step; t <= tN + 40; t += step) {
+    const x = Math.round(X(t)) + 0.5;
+    if (x < 0 || x > W) continue;
+    cx.fillStyle = 'rgba(255,255,255,.03)';
+    cx.fillRect(x - 0.5, AX, 1, H - AX);
+    if (Math.abs(x - nx) > 36) {
+      cx.fillStyle = '#4c4c55';
+      cx.fillText(clock(t), x, AX / 2);
+    }
+  }
+  // Only current membership is available. Avoid implying historical opt-in times.
+  AG.forEach((a, i) => {
+    const L = lanes[i];
+    if (selected() && !selected().agents.includes(a.id)) {
+      cx.fillStyle = HATCH;
+      cx.fillRect(0, L.top + 1, Math.min(W, nx), L.h - 1);
+    }
+  });
+  for (const [s, e] of pauses) {
+    const L = lanes[4],
+      x1 = Math.max(0, X(s)),
+      x2 = Math.min(W, X(e ?? NOW));
+    if (x2 > x1) {
+      cx.fillStyle = HATCH;
+      cx.fillRect(x1, L.top + 1, x2 - x1, L.h - 1);
+      clipText('已暂停', x1 + 8, L.top + L.h / 2, x2 - x1 - 12, '#5f5f68', '11px ' + SANS);
+    }
+  }
+  for (const s of p.spans) {
+    if ((s.end ?? NOW) < t0 || s.start > tN + 1) continue;
+    drawSpan(s, X);
+  }
+  for (const d of p.dels) {
+    if (d.state === 'expired') continue;
+    const e = d.claimAt ?? d.invAt ?? NOW;
+    if (e < t0 || d.t > tN + 1) continue;
+    drawDel(d, X);
+  }
+  if (nx <= W + 2) {
+    cx.fillStyle = 'rgba(236,236,239,.85)';
+    cx.fillRect(Math.round(nx), AX, 1, H - AX);
+    cx.fillStyle = '#ececef';
+    cx.font = '500 10px ' + MONO;
+    cx.textAlign = 'center';
+    cx.fillText(clock(NOW), nx, AX / 2);
+  }
+}
+function drawSpan(s, X) {
+  const L = lanes[LI[s.lane]],
+    x1 = Math.max(-12, X(s.start)),
+    x2 = X(s.end ?? NOW),
+    w = Math.max(2, x2 - x1),
+    live = s.end == null,
+    hl = hover === s.id;
+  if (s.kind === 'turn') {
+    const y = L.top + 10,
+      h = L.h - 22;
+    rr(x1, y, w, h, 4);
+    cx.fillStyle = live ? 'rgba(255,255,255,.085)' : 'rgba(255,255,255,.048)';
+    cx.fill();
+    cx.strokeStyle = hl ? 'rgba(255,255,255,.75)' : live ? 'rgba(255,255,255,.18)' : 'rgba(255,255,255,.09)';
+    cx.lineWidth = 1;
+    cx.stroke();
+    if (live) {
+      const a = 0.5 + 0.5 * Math.abs(Math.sin(NOW * 3));
+      cx.fillStyle = 'rgba(236,236,239,' + a + ')';
+      cx.fillRect(x2 - 1.5, y, 1.5, h);
+    }
+
+    clipText(s.label, x1 + 9, y + h / 2, w - 16, live ? '#d8d8de' : '#7c7c86', '11.5px ' + SANS);
+  } else {
+    const y = L.top + L.h * 0.27,
+      h = L.h * 0.46;
+    const col = {
+      ingest: 'rgba(236,236,239,.32)',
+      curate: '#ececef',
+      inval: 'rgba(240,165,58,.9)',
+      brief: 'rgba(236,236,239,.6)',
+      manual: '#3ecf8e',
+    }[s.kind];
+    rr(x1, y, w, h, 3);
+    cx.fillStyle = col;
+    cx.fill();
+    if (live && s.kind === 'curate') {
+      cx.save();
+      STRIPE.setTransform(new DOMMatrix().translate((NOW * 16) % 8, 0));
+      rr(x1, y, w, h, 3);
+      cx.clip();
+      cx.fillStyle = STRIPE;
+      cx.fillRect(x1, y, w, h);
+      cx.restore();
+    }
+    if (hl) {
+      rr(x1 - 1.5, y - 1.5, w + 3, h + 3, 4);
+      cx.strokeStyle = 'rgba(255,255,255,.9)';
+      cx.lineWidth = 1;
+      cx.stroke();
+    }
+    clipText(s.label, x1 + 7, y + h / 2, w - 10, '#0b0b0d', '500 11px ' + SANS);
+  }
+  hits.push({ x1: x1 - 2, x2: x1 + w + 2, y1: L.top, y2: L.top + L.h, o: s, k: 'span' });
+}
+function drawDel(d, X) {
+  const CL = lanes[4],
+    TL = lanes[LI[d.target]],
+    yC = CL.top + CL.h * 0.27,
+    yT = TL.top + TL.h - 6;
+  const x = Math.max(-12, X(d.t)),
+    end = d.claimAt ?? d.invAt ?? NOW,
+    xe = Math.min(W + 12, X(end)),
+    st = d.state,
+    hl = hover === d.id;
+  const col =
+    st === 'ready'
+      ? 'rgba(240,165,58,.9)'
+      : st === 'invalidated'
+        ? 'rgba(255,255,255,.22)'
+        : 'rgba(62,207,142,.8)';
+  cx.lineWidth = hl ? 1.6 : 1;
+  cx.strokeStyle =
+    st === 'ready'
+      ? 'rgba(240,165,58,.45)'
+      : st === 'invalidated'
+        ? 'rgba(255,255,255,.1)'
+        : hl
+          ? 'rgba(255,255,255,.5)'
+          : 'rgba(255,255,255,.16)';
+  cx.setLineDash(st === 'invalidated' ? [2, 3] : []);
+  vline(Math.round(x) + 0.5, yC, yT);
+  cx.strokeStyle = col;
+  if (st === 'ready') {
+    cx.setLineDash([3, 3]);
+    cx.lineDashOffset = -NOW * 9;
+  } else if (st === 'invalidated') {
+    cx.setLineDash([2, 3]);
+  } else cx.setLineDash([]);
+  hline(x, xe, yT + 0.5);
+  cx.setLineDash([]);
+  cx.lineDashOffset = 0;
+  cx.beginPath();
+  cx.arc(x, yT + 0.5, 2.6, 0, 7);
+  cx.fillStyle = '#09090b';
+  cx.fill();
+  cx.strokeStyle = col;
+  cx.lineWidth = 1.2;
+  cx.stroke();
+  if (st === 'echoed' || st === 'claimed') {
+    cx.beginPath();
+    cx.arc(xe, yT + 0.5, hl ? 3.8 : 3.2, 0, 7);
+    cx.fillStyle = st === 'echoed' ? '#3ecf8e' : 'rgba(62,207,142,.55)';
+    cx.fill();
+  }
+  if (st === 'invalidated') {
+    cx.strokeStyle = 'rgba(255,255,255,.35)';
+    cx.lineWidth = 1.2;
+    cx.beginPath();
+    cx.moveTo(xe - 3, yT - 2.5);
+    cx.lineTo(xe + 3, yT + 3.5);
+    cx.moveTo(xe + 3, yT - 2.5);
+    cx.lineTo(xe - 3, yT + 3.5);
+    cx.stroke();
+  }
+  if (st === 'ready') {
+    const a = 0.35 + 0.35 * Math.sin(NOW * 4);
+    cx.beginPath();
+    cx.arc(xe, yT + 0.5, 2.2, 0, 7);
+    cx.fillStyle = 'rgba(240,165,58,' + (a + 0.3) + ')';
+    cx.fill();
+  }
+  hits.push({ x1: Math.min(x, xe) - 5, x2: Math.max(x, xe) + 5, y1: yT - 6, y2: yT + 6, o: d, k: 'del' });
+  hits.push({ x1: x - 4, x2: x + 4, y1: yT, y2: yC, o: d, k: 'del' });
+}
+
+function hitAt(x, y) {
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const h = hits[i];
+    if (x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2) return h;
+  }
+  return null;
+}
+let tipHit = null;
+cv.addEventListener('mousemove', (e) => {
+  const r = cv.getBoundingClientRect(),
+    h = hitAt(e.clientX - r.left, e.clientY - r.top);
+  tipHit = h;
+  hover = h ? h.o.id : null;
+  cv.style.cursor = h ? 'pointer' : 'default';
+  if (h) {
+    tip.innerHTML = tipHtml(h);
+    tip.classList.add('show');
+    const tw = tip.offsetWidth,
+      th = tip.offsetHeight;
+    let x = e.clientX + 14,
+      y = e.clientY + 14;
+    if (x + tw > innerWidth - 8) x = Math.max(8, e.clientX - tw - 14);
+    if (y + th > innerHeight - 8) y = Math.max(8, e.clientY - th - 14);
+    tip.style.left = x + 'px';
+    tip.style.top = y + 'px';
+  } else tip.classList.remove('show');
+  highlightRows(hover);
+});
+cv.addEventListener('mouseleave', () => {
+  hover = null;
+  tipHit = null;
+  tip.classList.remove('show');
+  highlightRows(null);
+});
+cv.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    viewOff = Math.max(
+      0,
+      Math.min(Math.max(win, NOW - view.earliest), viewOff + ((e.deltaY + e.deltaX) * win) / 1400),
+    );
+    $('#nowBtn').classList.toggle('show', viewOff > 0);
+  },
+  { passive: false },
+);
+$('#nowBtn').onclick = () => {
+  viewOff = 0;
+  $('#nowBtn').classList.remove('show');
+};
+$('#winSeg').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  win = +b.dataset.w;
+  document.querySelectorAll('#winSeg button').forEach((x) => x.classList.toggle('on', x === b));
+};
+
+/* ---------------- lanes ---------------- */
+function buildLanes() {
+  $('#lanes').innerHTML =
+    AG.map(
+      (a) =>
+        '<div class="lane" data-a="' +
+        a.id +
+        '" title="点击切换是否参与本项目"><span class="badge">' +
+        a.m +
+        '</span><div class="lt"><div class="nm">' +
+        a.name +
+        '</div><div class="st" id="st-' +
+        a.id +
+        '"></div></div><span class="tg"></span></div>',
+    ).join('') +
+    '<div class="lane ca" data-a="ca" title="点击暂停 / 恢复 Daemon"><span class="badge">CA</span><div class="lt"><div class="nm">Context Agent</div><div class="st" id="st-ca"></div></div><span class="tg"></span></div>';
+  document.querySelectorAll('.lane').forEach((el) => {
+    el.tabIndex = 0;
+    el.setAttribute('role', 'switch');
+    el.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        el.click();
+      }
+    };
+    el.onclick = () => {
+      const a = el.dataset.a;
+      if (a === 'ca') toggleDaemon();
+      else toggleAgent(a);
+    };
+  });
+}
+const prevStat = {};
+function renderStats() {
+  const c = view.cnt;
+  const v = {
+    回合: c.turns,
+    整理: c.cur,
+    简报: c.briefs,
+    已领取: c.echo,
+    平均领取: c.avg != null ? (c.avg / 1000).toFixed(1) + 's' : '—',
+  };
+  const el = $('#stats');
+  if (!el.children.length)
+    el.innerHTML = Object.keys(v)
+      .map((k) => '<span>' + k + '<b data-k="' + k + '"></b></span>')
+      .join('');
+  for (const k in v) {
+    const b = el.querySelector('b[data-k="' + k + '"]');
+    if (b.textContent !== String(v[k])) {
+      if (prevStat[k] !== undefined && prevStat.p === selectedId) {
+        b.classList.add('bump');
+        setTimeout(() => b.classList.remove('bump'), 40);
+      }
+      b.textContent = v[k];
+    }
+  }
+  prevStat.p = selectedId;
+  for (const k in v) prevStat[k] = v[k];
+}
+
+let leftTab = 'feed';
+const expanded = new Set();
+function setLeft(t) {
+  leftTab = t;
+  document.querySelectorAll('#leftTabs .tab').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+}
+$('#leftTabs').onclick = (e) => {
+  const b = e.target.closest('.tab');
+  if (!b) return;
+  setLeft(b.dataset.t);
+  renderLeft();
+};
+function evRow(e, anim) {
+  const who = e.who === 'ca' ? 'CA' : e.who == null ? '你' : AGM[e.who].m;
+  return (
+    '<div class="ev' +
+    (anim ? ' new' : '') +
+    '" data-r="' +
+    esc(e.ref || '') +
+    '"><span class="t">' +
+    clock(e.t) +
+    '</span><span class="who ' +
+    (e.who === 'ca' ? 'ca' : e.who == null ? 'you' : '') +
+    '">' +
+    who +
+    '</span><span class="tx">' +
+    e.html +
+    '</span><span class="chip">' +
+    (e.chip || '') +
+    '</span></div>'
+  );
+}
+function lineKind(t) {
+  return t.startsWith('# ')
+    ? 'h1'
+    : t.startsWith('## ')
+      ? 'h2'
+      : t.startsWith('- ')
+        ? 'li'
+        : t.trim()
+          ? 'p'
+          : 'sp';
+}
+const pop = $('#pop');
+function openPop() {
+  const r = $('#projBtn').getBoundingClientRect();
+  pop.style.left = r.left + 'px';
+  $('#popQ').value = '';
+  renderPop();
+  pop.classList.add('show');
+  $('#projBtn').classList.add('open');
+  setTimeout(() => $('#popQ').focus(), 10);
+}
+function closePop() {
+  pop.classList.remove('show');
+  $('#projBtn').classList.remove('open');
+}
+$('#projBtn').onclick = (e) => {
+  e.stopPropagation();
+  pop.classList.contains('show') ? closePop() : openPop();
+};
+$('#kBtn').onclick = (e) => {
+  e.stopPropagation();
+  openPop();
+};
+$('#popQ').oninput = renderPop;
+$('#popList').onclick = (e) => {
+  const r = e.target.closest('.pi');
+  if (!r) return;
+  switchProject(projects[+r.dataset.i].id);
+  closePop();
+};
+document.addEventListener('click', (e) => {
+  if (!pop.contains(e.target) && e.target !== $('#projBtn')) closePop();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    if ($('#scrim').classList.contains('show')) return;
+    pop.classList.contains('show') ? closePop() : openPop();
+  }
+  if (e.key === 'Escape') {
+    closePop();
+    closeSheet();
+    closeModal();
+  }
+});
+$('#popAdd').onclick = () => {
+  closePop();
+  openModal();
+};
+$('#popSet').onclick = () => {
+  closePop();
+  openSheet();
+};
+$('#settingsBtn').onclick = openSheet;
+const mSel = { codex: 1, claude: 1, antigravity: 1, opencode: 0 };
+function openModal() {
+  $('#mName').value = '';
+  $('#mPath').value = '';
+  renderChk();
+  $('#modal').classList.add('show');
+  $('#scrim').classList.add('show');
+  setTimeout(() => $('#mName').focus(), 20);
+}
+function closeModal() {
+  $('#modal').classList.remove('show');
+  if (!$('#sheet').classList.contains('show')) $('#scrim').classList.remove('show');
+}
+function renderChk() {
+  $('#mAgents').innerHTML = AG.map(
+    (a) =>
+      '<button class="' +
+      (mSel[a.id] ? 'on' : '') +
+      '" data-a="' +
+      a.id +
+      '"><span class="bx"></span>' +
+      a.name +
+      '</button>',
+  ).join('');
+}
+$('#mAgents').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  mSel[b.dataset.a] = mSel[b.dataset.a] ? 0 : 1;
+  renderChk();
+};
+function toast(t) {
+  const el = $('#toast');
+  el.textContent = t;
+  el.classList.add('show');
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+// Snapshot records are authoritative. SSE orders refreshes, including after a reconnect.
+// Use session + turn as the key because separate hosts can reuse a turn ID.
+const turnKey = (r) => 't:' + r.sessionId + ':' + r.turnId;
+const briefKey = (r) => 'b:' + r.id;
+const briefLabel = (id) => id?.slice(0, 8) || '—';
+const stateTxt = (s) => `<span class="s-${s === 'invalidated' ? 'inv' : esc(s)}">${esc(s)}</span>`;
+const delta = (r) => `<span class="add">+${r.added}</span> <span class="del">−${r.deleted}</span>`;
+const summary = (body) =>
+  body.replace(/^<context-agent-note[^\n]*\nSynced[^\n]*\n/, '').replace(/\s*<\/context-agent-note>$/, '');
+const empty = () => ({
+  docs: [],
+  turns: [],
+  dels: [],
+  events: [],
+  spans: [],
+  earliest: NOW,
+  cnt: { turns: 0, cur: 0, briefs: 0, echo: 0 },
+});
+let view = empty(),
+  projects = [],
+  selectedId,
+  status,
+  connection,
+  stream;
+
+const selected = () => projects.find((p) => p.id === selectedId);
+const globals = [];
+function projectView({ docs, turns, briefs, stats, events, spans }) {
+  const p = empty();
+  p.docs = docs;
+  p.cnt = {
+    turns: stats.turns,
+    cur: stats.curated,
+    briefs: stats.briefs,
+    echo: stats.echoed,
+    avg: stats.avgClaimMs,
+  };
+  const sessions = new Map([...briefs, ...turns].map((r) => [r.sessionId, r.agent]));
+  p.turns = turns.map((r, i) => {
+    const no = stats.turns - i,
+      intent = r.intent.map((t) => t.replace(/^\[[^\]]+\] /, '')).join(' · ');
+    return {
+      ...r,
+      no,
+      intent,
+      id: turnKey(r),
+      kind: 'turn',
+      lane: r.agent,
+      start: sec(r.startedMs),
+      end: r.endedMs == null ? null : sec(r.endedMs),
+      label: '#' + no + '  ' + intent,
+      result: r.complete ? '已完成' : '进行中',
+    };
+  });
+  const byTurn = new Map(p.turns.map((r) => [r.id, r]));
+  p.spans.push(...p.turns);
+  p.dels = briefs.map((b) => {
+    const t = sec(b.createdMs);
+    // Phase 1 reports invalidations in batches. Don't let older, undated crosses
+    // keep moving with the live edge once the history has rolled off.
+    const invalidation = events.find(
+      (e) =>
+        e.atMs >= b.createdMs &&
+        ((e.type === 'briefs_invalidated' && e.count) ||
+          (e.type === 'brief_ready' && e.sessionId === b.sessionId && e.id !== b.id)),
+    );
+    return {
+      ...b,
+      id: briefKey(b),
+      bid: b.id,
+      t,
+      target: b.agent,
+      summary: summary(b.body),
+      claimAt: b.claimedMs == null ? null : sec(b.claimedMs),
+      invAt:
+        b.state === 'invalidated' && invalidation
+          ? sec(invalidation.atMs)
+          : b.state === 'invalidated' || b.state === 'expired'
+            ? t
+            : null,
+    };
+  });
+  const open = new Map(),
+    completed = new Map();
+  const spanKey = (e) => JSON.stringify([e.type, e.sessionId, e.turnId, e.atMs, e.id]);
+  const activity = (e, ref, html, chip = '', who = 'ca') =>
+    p.events.push({ t: sec(e.atMs), ref, html, chip, who });
+  for (const e of events) {
+    const t = sec(e.atMs),
+      turn = byTurn.get(turnKey(e)),
+      target = sessions.get(e.sessionId);
+    const label = turn ? '#' + turn.no : briefLabel(e.turnId);
+    const key = e.turnId ? 'c:' + turnKey(e) : 'g:' + e.sessionId;
+    const ref = spanKey(e);
+    const point = (kind, label, id = ref) => p.spans.push({ kind, label, lane: 'ca', start: t, end: t, id });
+    switch (e.type) {
+      case 'turn_event': {
+        const phase = { start: '开始', update: '更新', complete: '完成' }[e.phase];
+        if (e.phase === 'complete') point('ingest', '采集', turn?.id);
+        activity(
+          e,
+          turn?.id || ref,
+          `<b>${AGM[e.agent].name}</b> ${phase}回合 <code>${esc(label)}</code> ${esc(turn?.intent || '')}`,
+          turn ? turn.files.length + ' files' : '',
+          e.agent,
+        );
+        break;
+      }
+      case 'curate_start':
+      case 'brief_start': {
+        const curate = e.type === 'curate_start';
+        const text = curate ? '整理记忆' : '简报' + (target ? ' → ' + AGM[target].m : '');
+        open.set(key, {
+          id: ref,
+          kind: curate ? 'curate' : 'brief',
+          lane: 'ca',
+          start: t,
+          end: null,
+          label: text,
+        });
+        if (turn) turn.result = '整理中';
+        activity(e, ref, '开始' + text);
+        break;
+      }
+      case 'curate_done':
+      case 'brief_ready':
+      case 'brief_silent': {
+        const startId = open.get(key)?.id;
+        const id = e.id ? briefKey(e) : startId || ref;
+        completed.set(ref, id);
+        open.delete(key);
+        if (turn) turn.result = e.written.length ? '已整理' : 'silent';
+        if (e.id && startId) {
+          const start = p.events.findLast((row) => row.ref === startId);
+          if (start) start.ref = id;
+        }
+        const text =
+          e.type === 'curate_done'
+            ? '整理记忆 · ' + esc(label) + ' ' + e.written.map((x) => '<code>' + esc(x) + '</code>').join(' ')
+            : '简报 ' + esc(briefLabel(e.id)) + (target ? ' → ' + AGM[target].name : '');
+        activity(e, id, text, e.changes ? e.changes.map(delta).join(' ') : stateTxt(e.id ? 'ready' : 'silent'));
+        break;
+      }
+      case 'brief_claimed':
+      case 'brief_echoed':
+        activity(
+          e,
+          briefKey(e),
+          (e.cold ? '冷启动' : '简报') + ' <code>' + esc(briefLabel(e.id)) + '</code>',
+          stateTxt(e.type.slice(6)),
+          target || 'ca',
+        );
+        break;
+      case 'briefs_invalidated':
+        if (e.count) {
+          point('inval', '作废 ' + e.count);
+          activity(e, ref, '作废 ' + e.count + ' 条过期简报', stateTxt('invalidated'));
+        }
+        break;
+      case 'doc_updated':
+        point('manual', '人工修订');
+        p.spans.at(-1).doc = e.path;
+        activity(e, ref, '人工修订 <code>' + esc(e.path) + '</code>', delta(e), null);
+        break;
+    }
+  }
+  for (const e of spans) {
+    const curate = e.type === 'curate_done',
+      target = sessions.get(e.sessionId);
+    const id = completed.get(spanKey(e)) || spanKey(e);
+    p.spans.push({
+      kind: curate ? 'curate' : 'brief',
+      lane: 'ca',
+      start: sec(e.atMs - e.durationMs),
+      end: sec(e.atMs),
+      id,
+      doc: e.written?.[0],
+      label: curate ? '整理记忆' : e.id ? '简报 → ' + (AGM[target]?.m || '') : '简报 · 静默',
+      changes: e.changes,
+    });
+  }
+  p.spans.push(...open.values());
+  p.earliest = Math.min(NOW, ...p.spans.map((s) => s.start), ...p.dels.map((d) => d.t));
+  p.events.push(...globals);
+  p.events.reverse().sort((a, b) => b.t - a.t);
+  return p;
+}
+
+function waitText(d) {
+  if ((d.invAt === d.t && d.state === 'invalidated') || d.state === 'expired') return '—';
+  return Math.max(0, (d.claimAt ?? d.invAt ?? NOW) - d.t).toFixed(1) + 's';
+}
+function tipHtml({ k, o }) {
+  const row = (key, val) => `<div class="row"><span>${key}</span><span>${esc(val)}</span></div>`;
+  const title = (t) => `<div class="tt">${esc(t)}</div>`;
+  if (k === 'del')
+    return (
+      title(briefLabel(o.bid) + ' · ' + o.state) +
+      row('目标', AGM[o.target].name) +
+      row('生成于', clock(o.t)) +
+      row('等待', waitText(o)) +
+      '<div class="sum">' +
+      md(o.summary) +
+      '</div>'
+    );
+  const duration = row(
+    '时长',
+    Math.max(0, (o.end ?? NOW) - o.start).toFixed(2) + 's' + (o.end == null ? ' · 进行中' : ''),
+  );
+  if (o.kind === 'turn')
+    return (
+      title(AGM[o.agent].name + ' · 回合 #' + o.no) +
+      row('意图', o.intent) +
+      row('文件', o.files.join(', ')) +
+      row('工具', o.tools.join(', ')) +
+      duration +
+      row('结果', o.result)
+    );
+  return (
+    title(o.label) +
+    row('开始', clock(o.start)) +
+    duration +
+    (o.changes || []).map((r) => row(esc(r.path), '+' + r.added + ' −' + r.deleted)).join('')
+  );
+}
+cv.addEventListener('click', () => {
+  if (!tipHit) return;
+  const { o } = tipHit;
+  if (o.doc && !editing) selectDoc(o.doc);
+  if (view.dels.some((d) => d.id === o.id)) {
+    expanded.add(o.id);
+    setLeft('briefs');
+  } else setLeft(o.id.startsWith('t:') ? 'turns' : 'feed');
+  renderLeft();
+  highlightRows(o.id);
+  $('#left .hl')?.scrollIntoView({ block: 'center' });
+});
+
+function refreshLanes() {
+  for (const { id } of [...AG, { id: 'ca' }]) {
+    const el = $('#st-' + id),
+      lane = el.closest('.lane');
+    const on = id === 'ca' ? status && !status.paused : selected()?.agents.includes(id);
+    lane.setAttribute('aria-checked', String(!!on));
+    lane.classList.toggle('on', !!on);
+    lane.classList.toggle('off', !on);
+    const live = view.spans.find((s) => s.lane === id && s.end == null);
+    const n = view.dels.filter((d) => d.target === id && d.state === 'ready').length;
+    el.classList.toggle('live', !!live && !!on);
+    el.textContent = !on
+      ? id === 'ca'
+        ? status
+          ? '已暂停'
+          : '未连接'
+        : '未参与'
+      : live
+        ? (id === 'ca' ? live.label : '回合 #' + live.no) + ' · ' + mmss(Math.max(0, NOW - live.start))
+        : n
+          ? '空闲 · ' + n + ' 条待领取'
+          : '空闲';
+  }
+}
+function renderLeft() {
+  const L = $('#left'),
+    before = L.scrollTop,
+    count = L.querySelectorAll('.ev').length;
+  $('#cFeed').textContent = view.events.length;
+  $('#cBriefs').textContent = view.dels.length;
+  $('#cTurns').textContent = view.turns.length;
+  if (!selected()) {
+    L.innerHTML = status
+      ? '<div class="empty">尚未配置项目。只采集你授权的目录和 Agent。<br><button class="primary" id="first">添加首个项目</button></div>'
+      : '<div class="empty">正在连接本地 Daemon…</div>';
+    if ($('#first')) $('#first').onclick = openModal;
+    return;
+  }
+  if (leftTab === 'feed') {
+    L.innerHTML =
+      view.events.map((e, i) => evRow(e, count > 0 && i < view.events.length - count)).join('') ||
+      '<div class="empty">暂无活动，等待第一个回合。</div>';
+    if (count && before > 4) L.scrollTop = before + 34 * (view.events.length - count);
+  } else if (leftTab === 'briefs') {
+    L.innerHTML =
+      '<div class="th br-grid"><span>简报</span><span>路由</span><span>状态</span><span>等待</span><span>内容</span></div>' +
+      (view.dels
+        .map(
+          (d, i) =>
+            `<div class="br-row br-grid" data-r="${esc(d.id)}">
+        <span class="cell m">${esc(briefLabel(d.bid))}</span><span class="route">CA <i>→</i>${AGM[d.target].m}</span>
+        <span class="chip">${stateTxt(d.state)}</span><span class="cell m" data-wait="${i}">${waitText(d)}</span>
+        <span class="cell">${md(d.summary)}</span></div>` +
+            (expanded.has(d.id) ? `<div class="payload"><pre>${esc(d.body)}</pre></div>` : ''),
+        )
+        .join('') || '<div class="empty">还没有生成简报。</div>');
+  } else {
+    L.innerHTML =
+      '<div class="th tr-grid"><span>时间</span><span></span><span>回合</span><span>意图</span><span>文件</span><span>结果</span></div>' +
+      (view.turns
+        .map(
+          (
+            r,
+          ) => `<div class="tr-row tr-grid" data-r="${esc(r.id)}" title="${esc(r.turnId + ' · ' + r.tools.join(', '))}">
+        <span class="cell m">${clock(r.start)}</span><span class="who">${AGM[r.agent].m}</span>
+        <span class="cell m">#${r.no}</span><span class="cell" title="${esc(r.intent)}">${esc(r.intent)}</span>
+        <span class="files" title="${esc(r.files.join(', '))}">${esc(r.files.join(', '))}</span><span class="chip">${r.result}</span></div>`,
+        )
+        .join('') || '<div class="empty">还没有采集到回合。</div>');
+  }
+  highlightRows(hover);
+}
+function highlightRows(id) {
+  for (const el of document.querySelectorAll('#left [data-r]'))
+    el.classList.toggle('hl', !!id && el.dataset.r === id);
+}
+$('#left').onmouseover = (e) => {
+  hover = e.target.closest('[data-r]')?.dataset.r || null;
+};
+$('#left').onmouseleave = () => {
+  hover = null;
+  highlightRows(null);
+};
+$('#left').onclick = (e) => {
+  const id = e.target.closest('.br-row')?.dataset.r;
+  if (id) {
+    expanded.has(id) ? expanded.delete(id) : expanded.add(id);
+    renderLeft();
+  }
+};
+
+// Keep the editor mounted across snapshots. A write from another session must
+// neither move focus to a new tab nor silently replace a draft.
+const cold = '.cold-start.txt';
+let activeDoc,
+  editing,
+  follow = true,
+  revisionHighlight;
+const drafts = new Map();
+const docByPath = (path) => view.docs.find((d) => d.path === path);
+$('#docTabs').onwheel = (e) => {
+  if (!e.deltaX) $('#docTabs').scrollLeft += e.deltaY;
+};
+function renderDocTabs() {
+  const paths = view.docs.map((d) => d.path);
+  if (editing && !paths.includes(activeDoc)) paths.unshift(activeDoc);
+  $('#docTabs').innerHTML = paths
+    .map(
+      (path, i) =>
+        `<button class="tab doc${path === activeDoc ? ' on' : ''}${path === revisionHighlight?.path ? ' writing' : ''}" data-doc="${i}">${esc(path)}<span class="w"></span></button>`,
+    )
+    .join('');
+  $('#docTabs .on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  $('#editBtn').hidden = !selected() || activeDoc === cold;
+  $('#editBtn').textContent = editing ? '保存' : '编辑';
+  $('#cancelEdit').hidden = !editing;
+}
+function selectDoc(path) {
+  if (!docByPath(path) || editing) return;
+  activeDoc = path;
+  $('#docWrap').scrollTop = 0;
+  renderDoc();
+}
+$('#docTabs').onclick = async (e) => {
+  const b = e.target.closest('[data-doc]');
+  if (!b || b.classList.contains('on')) return;
+  const path = b.textContent;
+  if (!editing || (await saveEdit())) selectDoc(path);
+};
+$('#followBtn').onclick = () => {
+  follow = !follow;
+  $('#followTg').classList.toggle('on', follow);
+};
+function renderDoc() {
+  renderDocTabs();
+  if (editing) return;
+  const d = docByPath(activeDoc),
+    wrap = $('#docWrap');
+  $('#docMeta').textContent = d ? clock(sec(d.mtimeMs)) : '';
+  if (!d) {
+    wrap.innerHTML =
+      '<div class="empty">' +
+      (selected() ? '暂无记忆文档。点击编辑创建 OVERVIEW.md。' : '添加项目后，此处将显示它的记忆文档。') +
+      '</div>';
+    return;
+  }
+  if (activeDoc === cold) {
+    wrap.innerHTML =
+      '<div class="cold">' +
+      esc(d.content) +
+      '</div><div class="cold-note">新会话首次触发 Hook 时注入的内容。</div>';
+    return;
+  }
+  const old = revisionHighlight?.path === activeDoc ? revisionHighlight.content : undefined;
+  const lines = d.content.split(/\r?\n/),
+    before = old?.split(/\r?\n/) || [];
+  const existing = new Set(before),
+    current = new Set(lines);
+  function line(text, st) {
+    const kind = lineKind(text),
+      g = st === 'added' ? '+' : st === 'struck' ? '−' : kind === 'li' ? '·' : '';
+    const body = text.slice({ h1: 2, h2: 3, li: 2 }[kind] || 0);
+    return `<div class="ln ${kind} ${st}"><span class="g">${g}</span><span class="b">${md(body)}</span></div>`;
+  }
+  const html = lines.map((t) => line(t, old != null && !existing.has(t) ? 'added' : ''));
+  before.forEach((t, i) => {
+    if (!current.has(t)) html.splice(i, 0, line(t, 'struck'));
+  });
+  wrap.innerHTML = '<div id="doc">' + html.join('') + '</div>';
+  if (follow && old != null) $('#doc .added')?.scrollIntoView({ block: 'nearest' });
+}
+function syncDocs(previous, initial) {
+  if (editing) return;
+  const changed = view.docs.filter(
+    (d) => d.path !== cold && previous.find((x) => x.path === d.path)?.content !== d.content,
+  );
+  if (!docByPath(activeDoc)) activeDoc = docByPath('OVERVIEW.md')?.path || view.docs[0]?.path || 'OVERVIEW.md';
+  if (!initial && changed.length) {
+    const d = changed.sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+    if (follow && activeDoc !== d.path) {
+      activeDoc = d.path;
+      $('#docWrap').scrollTop = 0;
+    }
+    revisionHighlight = { path: d.path, content: previous.find((x) => x.path === d.path)?.content || '' };
+    clearTimeout(syncDocs.timer);
+    syncDocs.timer = setTimeout(() => {
+      revisionHighlight = null;
+      renderDoc();
+    }, 4500);
+  }
+  if (
+    initial ||
+    previous.length !== view.docs.length ||
+    view.docs.some((d, i) => d.path !== previous[i]?.path || d.content !== previous[i]?.content)
+  )
+    renderDoc();
+}
+$('#editBtn').onclick = () => {
+  if (editing) return saveEdit();
+  editing = { id: selectedId, path: activeDoc, content: docByPath(activeDoc)?.content || '' };
+  $('#docWrap').innerHTML = '<textarea class="editor" id="ed" spellcheck="false"></textarea>';
+  $('#ed').value = editing.content;
+  $('#ed').focus();
+  renderDocTabs();
+  $('#docMeta').textContent = '编辑中 · 保存后作废待领取简报';
+};
+$('#cancelEdit').onclick = () => {
+  editing = null;
+  renderDoc();
+};
+async function saveEdit() {
+  if (!editing || editing.saving) return false;
+  const { id, content: original } = editing,
+    content = $('#ed').value;
+  if (content === original) {
+    editing = null;
+    renderDoc();
+    return true;
+  }
+  if (id !== selectedId || original !== (docByPath(activeDoc)?.content || '')) {
+    toast('文档已变更，请复制草稿后取消并重新编辑');
+    return false;
+  }
+  const draft = editing;
+  draft.saving = true;
+  $('#ed').readOnly = true;
+  $('#cancelEdit').disabled = true;
+  try {
+    await api('projects/' + id + '/doc', 'POST', { path: activeDoc, content });
+    editing = null;
+    toast('已保存 ' + activeDoc);
+    renderDoc();
+    await refresh();
+    return true;
+  } catch (error) {
+    toast(error.message);
+    return false;
+  } finally {
+    draft.saving = false;
+    if ($('#ed')) $('#ed').readOnly = false;
+    $('#cancelEdit').disabled = false;
+  }
+}
+
+// Project controls
+function renderPop() {
+  const q = $('#popQ').value.trim().toLowerCase();
+  $('#popList').innerHTML = projects
+    .map((p, i) => {
+      if (![p.name, ...p.paths].some((s) => s.toLowerCase().includes(q))) return '';
+      return `<div class="pi${p.id === selectedId ? ' cur' : ''}" data-i="${i}"><div><div class="n">${esc(p.name)}</div>
+    <div class="pp">${esc(p.paths[0])}</div></div><div class="ags">${AG.map((a) => `<span class="${p.agents.includes(a.id) ? '' : 'x'}">${a.m}</span>`).join('')}</div>
+    <span>${p.id === selectedId ? '✓' : ''}</span></div>`;
+    })
+    .join('');
+  $('#popSet').disabled = !selected();
+}
+$('#popQ').onkeydown = (e) => {
+  if (e.key === 'Enter') $('#popList .pi')?.click();
+};
+async function switchProject(id) {
+  if (editing && !(await saveEdit())) return;
+  await refresh(id);
+}
+function showSheet(title, body) {
+  closePop();
+  $('#sheetTitle').textContent = title;
+  $('#shBody').innerHTML = body;
+  $('#sheet').inert = false;
+  $('#sheet').classList.add('show');
+  $('#scrim').classList.add('show');
+}
+function closeSheet() {
+  $('#sheet').inert = true;
+  $('#sheet').classList.remove('show');
+  $('#scrim').classList.remove('show');
+}
+$('#shClose').onclick = closeSheet;
+$('#scrim').onclick = () => {
+  closeSheet();
+  closeModal();
+};
+$('#hookBtn').onclick = () => {
+  if (!status) return;
+  const snippets = Object.entries(status.hooks);
+  showSheet(
+    'Hook 配置',
+    snippets
+      .map(
+        ([id, config], i) => `<div class="fl">
+    <div class="path"><span class="grow">${AGM[id].name}</span><button class="btn line" data-copy="${i}">复制</button></div>
+    <pre>${esc(JSON.stringify(config, null, 2))}</pre></div>`,
+      )
+      .join(''),
+  );
+  document.querySelectorAll('[data-copy]').forEach(
+    (b) =>
+      (b.onclick = async () => {
+        try {
+          await window.desktop.copyText(JSON.stringify(snippets[b.dataset.copy][1], null, 2));
+          toast('已复制');
+        } catch {
+          toast('无法复制到剪贴板');
+        }
+      }),
+  );
+};
+function renderAgents() {
+  const p = selected();
+  if (!p || !$('#agents')) return;
+  if (!$('#agents').children.length) {
+    $('#agents').innerHTML = AG.map(
+      (a) =>
+        `<button class="arow" data-a="${a.id}"><span class="badge">${a.m}</span>
+      <span class="grow">${a.name}<span class="d"></span></span><span class="tg"></span></button>`,
+    ).join('');
+  }
+  for (const button of $('#agents').children) {
+    const on = p.agents.includes(button.dataset.a);
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
+    button.querySelector('.d').textContent = on ? '采集回合 · 接收简报' : '不可见，不采集、不注入';
+  }
+  $('#agents').onclick = (e) => {
+    const b = e.target.closest('[data-a]');
+    if (b) toggleAgent(b.dataset.a);
+  };
+}
+async function pick() {
+  try {
+    return await window.desktop.pickFolder();
+  } catch {
+    toast('无法打开目录选择器');
+  }
+}
+function appendPath(value) {
+  const row = document.createElement('div');
+  row.className = 'path';
+  row.innerHTML =
+    '<input class="inp m" placeholder="绝对路径"><button class="btn">选择目录</button><button class="btn">移除</button>';
+  const input = row.firstElementChild;
+  input.value = value;
+  row.querySelector('button').onclick = async () => {
+    input.value = (await pick()) || input.value;
+  };
+  row.lastElementChild.onclick = () => {
+    if ($('#paths').children.length > 1) row.remove();
+    else toast('至少保留一个路径');
+  };
+  $('#paths').append(row);
+}
+function openSheet() {
+  const p = selected();
+  if (!status) return toast('Daemon 未连接');
+  if (!p) return openModal();
+  showSheet(
+    '项目设置',
+    `<div class="fl"><label>名称</label><input class="inp" id="sName" value="${esc(p.name)}"></div>
+    <div class="fl"><label>纳管路径</label><div class="fl" id="paths"></div>
+    <button class="btn line" id="addPath">+ 添加路径或 worktree</button></div>
+    <button class="primary" id="apply">保存名称和路径</button>
+    <div class="fl"><label>参与的 Agent</label><div id="agents"></div></div>
+    <div class="fl"><label>记忆存储</label><div class="mono">${esc(status.dataDir)}/projects/${p.id}/</div></div>
+    <button class="danger" id="rmProj">从管理中移除</button>`,
+  );
+  p.paths.forEach(appendPath);
+  renderAgents();
+  $('#addPath').onclick = () => appendPath('');
+  $('#apply').onclick = () =>
+    mutate('PATCH', {
+      name: $('#sName').value.trim(),
+      paths: Array.from(document.querySelectorAll('#paths input'), (el) => el.value.trim()),
+    });
+  $('#rmProj').onclick = () => {
+    if (confirm('确认移除 ' + p.name + '？将停止采集与注入，保留已有记忆。')) mutate('DELETE');
+  };
+}
+$('#pick').onclick = async () => {
+  const path = await pick();
+  if (!path) return;
+  $('#mPath').value = path;
+  $('#mName').value ||= path.split(/[\\/]/).pop();
+};
+$('#mCancel').onclick = closeModal;
+$('#mOk').onclick = () => {
+  const name = $('#mName').value.trim(),
+    path = $('#mPath').value.trim();
+  if (!name) return $('#mName').focus();
+  if (!path) return $('#mPath').focus();
+  mutate('POST', { name, paths: [path], agents: Object.keys(mSel).filter((k) => mSel[k]) });
+};
+function toggleAgent(id) {
+  const p = selected();
+  if (!p) return openModal();
+  const agents = new Set(p.agents);
+  if (agents.has(id)) agents.delete(id);
+  else agents.add(id);
+  mutate('PATCH', { agents: [...agents] });
+}
+let mutating = false;
+async function mutate(method, data) {
+  if (mutating) return toast('正在保存上一项更改');
+  mutating = true;
+  const p = selected();
+  try {
+    if (method !== 'PATCH' || data.paths) {
+      if (editing && !(await saveEdit())) return;
+    }
+    if (method !== 'POST') {
+      const latest = (await api('projects'))[p.index];
+      if (
+        latest?.id !== p.id ||
+        latest.name !== p.name ||
+        latest.agents.join() !== p.agents.join() ||
+        JSON.stringify(latest.paths) !== JSON.stringify(p.paths)
+      ) {
+        await refresh();
+        throw Error('项目配置已更改，请重新打开设置');
+      }
+    }
+    const path = method === 'POST' ? 'projects' : 'projects/' + p.index;
+    const { id } = await api(path, method, data);
+    if (method === 'POST') closeModal();
+    if (method !== 'PATCH' || data.paths) closeSheet();
+    await refresh(id);
+    toast(method === 'DELETE' ? '已移出管理' : '已保存项目配置');
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    mutating = false;
+  }
+}
+async function toggleDaemon() {
+  if (!status) return;
+  try {
+    const { paused } = await api(status.paused ? 'daemon/resume' : 'daemon/pause', 'POST');
+    updateStatus({ ...status, paused });
+  } catch (error) {
+    toast(error.message);
+  }
+}
+$('#daemonBtn').onclick = toggleDaemon;
+
+// Network and rendering
+async function api(path, method = 'GET', body) {
+  if (!connection) throw Error('Daemon 未连接');
+  const res = await fetch(connection.url + '/api/' + path, {
+    method,
+    headers: {
+      Authorization: 'Bearer ' + connection.token,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: JSON.stringify(body),
+    redirect: 'error',
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok)
+    throw Error(res.status === 400 ? '请求无效，请检查名称、绝对路径或文档内容' : 'Daemon HTTP ' + res.status);
+  return res.json();
+}
+function updateStatus(next) {
+  if (next?.paused && !status?.paused) pauses.push([NOW, null]);
+  if (!next?.paused && status?.paused) pauses.at(-1)[1] = NOW;
+  status = next;
+  $('#daemonBtn').classList.toggle('off', !status || status.paused);
+  $('#daemonTxt').textContent = !status ? '正在重连…' : status.paused ? 'Daemon 已暂停' : 'Daemon 运行中';
+  $('#model').textContent = status?.model || status?.provider || (status ? '仅采集' : '');
+  $('#hookBtn').disabled = !status;
+  refreshLanes();
+}
+// Serialize user navigation and SSE refreshes. A burst from the old project
+// cannot supersede a requested selection or commit after a reconnect.
+let serial = 0,
+  initial = true,
+  queue = Promise.resolve();
+function refresh(preferred, full = true) {
+  const ticket = serial;
+  queue = queue.then(() => loadSnapshot(ticket, preferred, full));
+  return queue;
+}
+async function loadSnapshot(ticket, preferred, full) {
+  if (ticket !== serial) return;
+  try {
+    if (full) {
+      const [state, list] = await Promise.all([api('status'), api('projects')]);
+      if (ticket !== serial) return;
+      updateStatus(state);
+      projects = list;
+      const id = projects.find((p) => p.id === (preferred || selectedId))?.id || projects[0]?.id;
+      if (id !== selectedId) {
+        selectedId = id;
+        view = empty();
+        initial = true;
+        expanded.clear();
+        hover = tipHit = revisionHighlight = activeDoc = null;
+        tip.classList.remove('show');
+        $('#nowBtn').click();
+        if ($('#sheetTitle').textContent === '项目设置') closeSheet();
+        if (editing) {
+          drafts.set(editing.id, { doc: editing.path, text: $('#ed').value, original: editing.content });
+          editing = null;
+          toast('项目已移除，草稿暂存至本次应用退出');
+        }
+        $('#left').scrollTop = $('#docWrap').scrollTop = 0;
+        renderLeft();
+        renderDoc();
+      }
+      $('#projName').textContent = selected()?.name || '添加项目';
+      $('#projPath').textContent = selected()?.paths[0] || '';
+      renderPop();
+      renderAgents();
+    }
+    if (selected()) {
+      const snapshot = await api('projects/' + selectedId + '/snapshot');
+      if (ticket !== serial) return;
+      const previous = view.docs;
+      view = projectView(snapshot);
+      syncDocs(previous, initial);
+      if (initial && drafts.has(selectedId)) {
+        const draft = drafts.get(selectedId);
+        drafts.delete(selectedId);
+        activeDoc = draft.doc;
+        renderDoc();
+        $('#editBtn').click();
+        $('#ed').value = draft.text;
+        editing.content = draft.original;
+      }
+      initial = false;
+    } else renderDoc();
+    renderLeft();
+    renderStats();
+    refreshLanes();
+  } catch (error) {
+    if (ticket === serial) {
+      toast(error.message);
+      retry();
+    }
+  }
+}
+let refreshTimer,
+  needsList = false,
+  pending = false;
+function schedule(full) {
+  needsList ||= full;
+  pending = true;
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(async () => {
+    do {
+      const full = needsList;
+      needsList = false;
+      pending = false;
+      await refresh(undefined, full);
+    } while (pending);
+    refreshTimer = null;
+  }, 50);
+}
+function receive(message) {
+  const e = JSON.parse(message.data);
+  if (e.type === 'daemon_state' || e.type === 'config_updated') {
+    if (e.type === 'daemon_state' && status) updateStatus({ ...status, paused: e.paused });
+    globals.unshift({
+      t: sec(e.atMs),
+      who: 'ca',
+      html: e.type === 'config_updated' ? '项目配置已更新' : e.paused ? 'Daemon 已暂停' : 'Daemon 已恢复',
+    });
+    globals.length = Math.min(40, globals.length);
+    schedule(true);
+  } else if (e.projectId === selectedId) schedule(false);
+}
+let retryTimer;
+function retry() {
+  stream?.close();
+  connection = null;
+  serial++;
+  updateStatus(null);
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => connect(true), 2000);
+}
+async function connect(reconnecting = false) {
+  try {
+    connection = await (reconnecting ? window.desktop.reconnect() : window.desktop.getConnection());
+    const { url, token, platform } = connection;
+    document.body.dataset.platform = platform;
+    stream = new EventSource(url + '/api/stream?token=' + encodeURIComponent(token));
+    // Subscribe first so events arriving during the initial snapshot are not lost.
+    stream.onopen = () => schedule(true);
+    stream.onerror = retry;
+    for (const name of [
+      'daemon_state',
+      'config_updated',
+      'turn_event',
+      'curate_start',
+      'curate_done',
+      'briefs_invalidated',
+      'brief_start',
+      'brief_ready',
+      'brief_silent',
+      'brief_claimed',
+      'brief_echoed',
+      'doc_updated',
+    ]) {
+      stream.addEventListener(name, receive);
+    }
+  } catch (error) {
+    toast(error.message);
+    retry();
+  }
+}
+
+let lastUi = 0;
+function loop(ts) {
+  NOW = sec(Date.now());
+  draw();
+  if (ts - lastUi > 200) {
+    lastUi = ts;
+    refreshLanes();
+    if (tipHit) {
+      const latest = (tipHit.k === 'del' ? view.dels : view.spans).find(
+        (o) => o.id === tipHit.o.id && o.kind === tipHit.o.kind,
+      );
+      if (latest) tipHit.o = latest;
+      tip.innerHTML = tipHtml(tipHit);
+    }
+    for (const el of document.querySelectorAll('[data-wait]'))
+      el.textContent = waitText(view.dels[el.dataset.wait]);
+  }
+  requestAnimationFrame(loop);
+}
+buildLanes();
+resize();
+renderLeft();
+renderDoc();
+addEventListener('resize', resize);
+requestAnimationFrame(loop);
+connect();

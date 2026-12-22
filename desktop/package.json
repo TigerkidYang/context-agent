@@ -1,0 +1,43 @@
+{
+  "name": "context-agent-desktop",
+  "productName": "Context Agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop control plane for Context Agent",
+  "author": "Context Agent",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "node smoke.mjs",
+    "package": "electron-builder --publish never"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.2.0",
+    "@fontsource-variable/geist-mono": "^5.2.0"
+  },
+  "devDependencies": {
+    "electron": "^40.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "local.contextagent.desktop",
+    "files": ["main.cjs", "preload.cjs", "renderer/**/*"],
+    "extraResources": [
+      { "from": "../dist", "to": "dist", "filter": ["**/*.js"] },
+      { "from": "../package.json", "to": "package.json" }
+    ],
+    "win": {
+      "target": ["nsis", "portable"]
+    },
+    "nsis": { "artifactName": "Context-Agent-${version}-setup-${arch}.${ext}" },
+    "portable": { "artifactName": "Context-Agent-${version}-portable-${arch}.${ext}" },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "artifactName": "Context-Agent-${version}-mac-${arch}.${ext}",
+      "target": [
+        { "target": "dmg", "arch": ["arm64", "x64"] },
+        { "target": "zip", "arch": ["arm64", "x64"] }
+      ]
+    }
+  }
+}
