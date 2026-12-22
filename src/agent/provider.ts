@@ -48,6 +48,8 @@ export interface Reply {
   usage?: { inputTokens: number; outputTokens: number };
 }
 export interface ModelProvider {
+  backend?: Backend;
+  model?: string;
   generate(req: Request): Promise<Reply>;
 }
 
@@ -198,6 +200,7 @@ export function createProvider(
   if (key) headers[anthropic ? 'x-api-key' : 'authorization'] = anthropic ? key : 'Bearer ' + key;
   let denied = false;
   return {
+    backend, model,
     async generate(req) {
       const start = performance.now();
       const timeout = AbortSignal.timeout(req.timeoutMs ?? 30000);

@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { existsSync } from 'node:fs';
 import { daemon } from './daemon.js';
 import { requestIpc } from './platform/ipc.js';
-import { fileURLToPath } from 'node:url';
+import { hooksConfig } from './hooks.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join, resolve } from 'node:path';
 import { defaultDir } from './platform/paths.js';
@@ -24,6 +24,8 @@ async function main() {
       name: { type: 'string' },
       path: { type: 'string', multiple: true },
       agent: { type: 'string', multiple: true },
+      'no-ui': { type: 'boolean' },
+      'ui-port': { type: 'string' },
       'poll-ms': { type: 'string' },
       limit: { type: 'string' },
       full: { type: 'boolean' },
@@ -55,23 +57,7 @@ async function main() {
     const agent = v.agent?.[0] ?? 'claude';
     if (!['claude', 'codex', 'antigravity'].includes(agent) || (selected.length > 1 && v.agent))
       throw Error('usage');
-    const quote = (value: string) =>
-      process.platform === 'win32' ? '"' + value + '"' : "'" + value.replaceAll("'", "'\"'\"'") + "'";
-    const hook = fileURLToPath(new URL('./entry/hook.js', import.meta.url));
-    const command = [
-      quote(process.execPath),
-      quote(hook),
-      '--agent',
-      agent,
-      '--data-dir',
-      quote(resolve(dir)),
-    ].join(' ');
-    if (agent === 'antigravity') {
-      const rules = [{ hooks: [{ type: 'command', command, timeout: 10 }] }];
-      return { 'context-agent': { SessionStart: rules, PreInvocation: rules } };
-    }
-    const rules = [{ hooks: [{ type: 'command', command }] }];
-    return { hooks: { SessionStart: rules, UserPromptSubmit: rules } };
+    return hooksConfig(dir, agent);
   }
   if (cmd === 'status' || cmd === 'stop') {
     const result = await requestIpc(resolve(dir), { op: cmd === 'status' ? 'ping' : 'stop' }, 2000);
@@ -93,7 +79,9 @@ async function main() {
         if (!(error instanceof Error && error.message === 'Missing provider credential')) throw error;
       }
     }
-    return daemon(dir, selected, poll, provider);
+    const port = Number(v['ui-port'] ?? 0);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('usage');
+    return daemon(dir, selected, poll, provider, v['no-ui'] ? false : port);
   }
   if (cmd === 'replay') {
     if (!v.project) throw Error('usage');
@@ -153,7 +141,7 @@ try {
     e instanceof Error && safeMessages.includes(e.message)
       ? e.message
       : e instanceof Error && (e.message === 'usage' || e instanceof TypeError)
-        ? 'context-agent project add DIR [--path DIR] [--agents LIST] [--name NAME] | list | remove NAME_OR_PATH [--data-dir DIR]\ncontext-agent start|stop|status|hooks-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N]\ncontext-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
+        ? 'context-agent project add DIR [--path DIR] [--agents LIST] [--name NAME] | list | remove NAME_OR_PATH [--data-dir DIR]\ncontext-agent start|stop|status|hooks-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N] [--ui-port N] [--no-ui]\ncontext-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
         : 'Operation failed. Check data directory, permissions and source availability.',
   );
   process.exitCode = 1;

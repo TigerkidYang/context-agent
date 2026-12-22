@@ -8,7 +8,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test test/*.test.mjs",
+    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs",
     "cli": "node dist/cli.js"
   },
   "devDependencies": { "@types/node": "^22.19.0", "typescript": "~5.9.3" }

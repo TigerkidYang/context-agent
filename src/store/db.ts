@@ -55,6 +55,7 @@ export class Store {
   maxSeq() {
     return Number(this.query('SELECT max(seq) seq FROM events').get()?.seq);
   }
+  onEcho?: (project: string, session: string, id: string) => void;
   echo(session: string, text: string, checksum: string) {
     const frames = [...text.matchAll(/<context-agent-note\s+id="[^"]+"\s+fp="([^"]+)"(?:\s+source="local-project-memory")?>|\[CA id=[^\s\]]+ fp=([^\s\]]+)\]/g)];
     const fingerprints = new Set([
@@ -66,9 +67,17 @@ export class Store {
     for (const fp of text.match(/\b[a-f0-9]{64}\b/g) ?? []) fingerprints.add(fp);
     let matched = frames.length > 0;
     const update = this.query(
-      "UPDATE injections SET state='echoed' WHERE fingerprint=? AND session_id=?",
+      "UPDATE injections SET state='echoed' WHERE fingerprint=? AND session_id=? RETURNING project_id,id",
     );
-    for (const fp of fingerprints) if (update.run(fp, session).changes) matched = true;
+    const seen = new Set<string>();
+    for (const fp of fingerprints) {
+      for (const row of update.all(fp, session)) {
+        matched = true;
+        const id = String(row.id);
+        if (!seen.has(id)) this.onEcho?.(String(row.project_id), session, id);
+        seen.add(id);
+      }
+    }
     return matched;
   }
   stats() {

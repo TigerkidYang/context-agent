@@ -40,6 +40,10 @@ export function readConfig(dir: string): AppConfig {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { projects: [] };
     throw e;
   }
+  return validate(config);
+}
+
+function validate(config: AppConfig) {
   const used = new Set<string>();
   if (!Array.isArray(config.projects)) throw Error('Invalid config');
   for (const p of config.projects) {
@@ -84,6 +88,11 @@ export function projectCommand(dir: string, action: string, args: string[], opts
     Object.assign(entry, { name, agents });
     if (!project) config.projects.push(entry);
   } else throw Error('usage');
+  return saveConfig(dir, config);
+}
+
+export function saveConfig(dir: string, config: AppConfig) {
+  validate(config);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = join(dir, randomUUID() + '.tmp');
   try {
@@ -98,12 +107,14 @@ export function projectCommand(dir: string, action: string, args: string[], opts
 // Resolve Git identity once, outside the hook path. Explicit subdirectories stay isolated.
 export function policy(config: AppConfig, selected: Agent[]) {
   const probe = gitProbe();
+  const ids: string[] = [];
   const bindings = config.projects.flatMap(({ paths, agents }) => {
     const roots = paths.map(p => local(absolute(p)));
     const anchor = roots[0];
     const git = probe(anchor);
     const project: Project = key(git.worktrees[0].rootPath) === key(anchor) ? git :
       { id: hashKey('directory', anchor), anchorPath: anchor, kind: 'directory', worktrees: [] };
+    ids.push(project.id);
     return roots.map(rootPath => ({
       agents, rootPath,
       project: { ...project, worktrees: [{
@@ -124,7 +135,7 @@ export function policy(config: AppConfig, selected: Agent[]) {
       } catch { /* untrusted host path */ }
     }
   }
-  return { agents, match, count: config.projects.length,
+  return { ids, agents, match, count: config.projects.length,
     projects: new Set(bindings.filter(b => b.agents.some(a => agents.includes(a))).map(b => b.project.id)) };
 }
 export type Policy = ReturnType<typeof policy>;

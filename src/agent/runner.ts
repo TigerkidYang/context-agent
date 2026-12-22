@@ -14,6 +14,57 @@ import {
   type ToolCall,
 } from './provider.js';
 
+// Bit-parallel longest common subsequence. Each set bit represents a retained line.
+export function lineDiff(before: string, after: string) {
+  const lines = (s: string) => s ? s.replace(/\r?\n$/, '').split(/\r?\n/) : [];
+  const old = lines(before), next = lines(after);
+  let start = 0;
+  while (start < old.length && old[start] === next[start]) start++;
+  while (old.length > start && next.length > start && old.at(-1) === next.at(-1)) {
+    old.pop();
+    next.pop();
+  }
+  const a = old.slice(start), b = next.slice(start);
+  if (!a.length || !b.length) return { added: b.length, deleted: a.length };
+  const positions = new Map<string, number[]>();
+  for (const [i, line] of a.entries()) {
+    if (!positions.has(line)) positions.set(line, []);
+    positions.get(line)!.push(i);
+  }
+  const frequent = new Map<string, bigint>();
+  let row = 0n;
+  for (const line of b) {
+    const indices = positions.get(line);
+    if (!indices) continue;
+    let mask = frequent.get(line);
+    if (!mask) {
+      mask = indices.reduce((bits, i) => bits | (1n << BigInt(i)), 0n);
+      if (indices.length > 16) frequent.set(line, mask);
+    }
+    const union = row | mask;
+    row = union & ~(union - ((row << 1n) | 1n));
+  }
+  const kept = row.toString(2).replaceAll('0', '').length;
+  return { added: b.length - kept, deleted: a.length - kept };
+}
+
+export type Change = ReturnType<typeof lineDiff> & { path: string; invalidated: number };
+
+export function updateDoc(store: Store, project: string, path: string, input: string): Change | undefined {
+  const content = redact(input, Infinity);
+  if (!content.trim() || content.includes('...[truncated ')) throw Error('Invalid content');
+  const before = readDoc(store.dir, project, path);
+  if (content === before) return;
+  const diff = lineDiff(before ?? '', content);
+  const invalidated = store.transaction(() => {
+    const result = store.query("UPDATE injections SET state='invalidated' WHERE project_id=? AND state='ready'")
+      .run(project);
+    writeDoc(store.dir, project, path, content);
+    return Number(result.changes);
+  });
+  return { path, ...diff, invalidated };
+}
+
 export interface Scope {
   projectId: string;
   sessionId: string;
@@ -165,6 +216,7 @@ export class Runner {
   constructor(
     private provider: ModelProvider,
     private canRead: (project: string, session: string) => boolean = () => true,
+    private onWrite?: (project: string, change: Change) => void,
   ) {}
   async run(
     store: Store,
@@ -201,6 +253,7 @@ export class Runner {
     ];
 
     const canRead = this.canRead;
+    const onWrite = this.onWrite;
     function execute({ name, args }: ToolCall) {
       const tool = tools.find((t) => t.name === name);
       if (
@@ -214,15 +267,10 @@ export class Runner {
         case 'read_doc':
           return redact(readDoc(store.dir, s.projectId, path) ?? 'Document not found', Infinity);
         case 'write_doc': {
-          const content = redact(String(args.content), Infinity);
-          if (content.includes('...[truncated ')) throw Error();
-          if (content !== readDoc(store.dir, s.projectId, path)) {
-            store.transaction(() => {
-              store.query("UPDATE injections SET state='invalidated' WHERE project_id=? AND state='ready'")
-                .run(s.projectId);
-              writeDoc(store.dir, s.projectId, path, content);
-            });
+          const change = updateDoc(store, s.projectId, path, String(args.content));
+          if (change) {
             written.push(path);
+            onWrite?.(s.projectId, change);
           }
           return 'ok';
         }

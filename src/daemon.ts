@@ -1,3 +1,6 @@
+import { Telemetry } from './telemetry.js';
+import { serveUi } from './ui/server.js';
+import type { Change } from './agent/runner.js';
 import { chmodSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, linkSync } from 'node:fs';
 import { join } from 'node:path';
 import { safeDir, rejectLink } from './platform/paths.js';
@@ -49,6 +52,7 @@ function scheduler(
   signal: AbortSignal,
   access: Policy,
   refresh: () => void,
+  telemetry: Telemetry,
 ) {
   function allowed(projectId: string, id: string) {
     const row = store.query('SELECT agent,cwd FROM sessions WHERE id=? AND project_id=?').get(id, projectId);
@@ -56,6 +60,7 @@ function scheduler(
   }
   // A revocation can land during debounce, a provider request or retry backoff,
   // even when the configured poll interval is longer than the task.
+  let changes: Change[] = [];
   const runner = new Runner({
     async generate(request) {
       refresh();
@@ -65,7 +70,10 @@ function scheduler(
       signal.throwIfAborted();
       return reply;
     },
-  }, allowed);
+  }, allowed, (projectId, change) => {
+    changes.push(change);
+    telemetry.publish({ type: 'briefs_invalidated', projectId, count: change.invalidated });
+  });
   type Batch = { events: UnifiedEvent[]; fresh: Set<string>; due: number; first: number };
   const pending = new Map<string, Batch>();
   const active = new Map<string, number>();
@@ -75,7 +83,8 @@ function scheduler(
   const warming = new Map<string, string[]>();
   let collecting: { projectId: string; claims: Set<string> } | undefined;
 
-  async function processBatch(projectId: string, batch: Batch) {
+  let activeBatch: { project: string; controller: AbortController } | undefined;
+  async function processBatch(projectId: string, batch: Batch, signal: AbortSignal) {
     const claims = new Set<string>();
     collecting = { projectId, claims };
     const changed = new Map<string, string[]>();
@@ -89,7 +98,13 @@ function scheduler(
         if (signal.aborted) return;
         const rows = turn.eventIds.map((id) => lookup.get(id)!);
         if (!turn.complete || !rows.some(human) || !rows.some(e => updated.has(e.id))) continue;
-        const { written } = await curateTurn(store, runner, rows, { maxSeq, signal });
+        const span = { projectId, sessionId: session, turnId: turn.turnId };
+        const start = Date.now();
+        changes = [];
+        telemetry.publish({ type: 'curate_start', ...span });
+        const { written, trace } = await curateTurn(store, runner, rows, { maxSeq, signal });
+        telemetry.publish({ type: 'curate_done', ...span, written, changes, trace,
+          durationMs: Date.now() - start });
         if (written.length) changed.set(session, [...(changed.get(session) ?? []), ...written]);
       }
     }
@@ -112,13 +127,17 @@ function scheduler(
         if (signal.aborted) return;
         try {
           if (!allowed(projectId, sessionId)) continue;
-          await briefSession(
+          const start = Date.now();
+          telemetry.publish({ type: 'brief_start', projectId, sessionId });
+          const result = await briefSession(
             store,
             runner,
             { projectId, sessionId, asOfMs: Date.now(), maxSeq },
             [...new Set(paths)],
             signal,
           );
+          telemetry.publish({ type: result.id ? 'brief_ready' : 'brief_silent', projectId, sessionId,
+            id: result.id, trace: result.trace, durationMs: Date.now() - start });
         } catch {
           console.error('Session brief failed');
         } finally {
@@ -139,11 +158,14 @@ function scheduler(
     timer = setTimeout(
       () => {
         pending.delete(project);
-        running = processBatch(project, batch)
+        const controller = new AbortController();
+        activeBatch = { project, controller };
+        running = processBatch(project, batch, AbortSignal.any([signal, controller.signal]))
           .catch(() => console.error('Project task failed'))
           .finally(() => {
             collecting = undefined;
             warming.clear();
+            activeBatch = undefined;
             running = undefined;
             schedule();
           });
@@ -171,6 +193,9 @@ function scheduler(
     schedule();
   }
   return {
+    edited(project: string) {
+      if (activeBatch?.project === project) activeBatch.controller.abort();
+    },
     onClaim(project: string, session: string) {
       return () => {
         if (signal.aborted) return false;
@@ -192,7 +217,7 @@ function scheduler(
   };
 }
 
-export async function daemon(dir: string, agents: Agent[], poll: number, provider?: ModelProvider) {
+export async function daemon(dir: string, agents: Agent[], poll: number, provider?: ModelProvider, uiPort: number | false = 0) {
   dir = safeDir(dir);
   const release = lock(dir);
   let store: Store | undefined;
@@ -200,13 +225,25 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
     const db = (store = new Store(dir));
     const controller = new AbortController();
     const cold = coldStarts(dir);
+    const telemetry = new Telemetry();
+    db.onEcho = (projectId, sessionId, id) =>
+      telemetry.publish({ type: 'brief_echoed', projectId, sessionId, id });
+    let paused = false;
     let version = '';
+    function observe(e: UnifiedEvent) {
+      if (!e.projectId || !readable(e)) return;
+      telemetry.publish({ type: 'turn_event', projectId: e.projectId, sessionId: e.sessionId,
+        agent: e.agent, turnId: e.turnId ?? e.id,
+        phase: e.meta.complete || e.meta.boundary === 'turn_end' ? 'complete' :
+          human(e) || e.meta.boundary === 'turn_start' ? 'start' : 'update' });
+      queue?.event(e);
+    }
     let current = policy({ projects: [] }, []);
     let scan: (() => void) | undefined;
     let worker = new AbortController();
     let queue: ReturnType<typeof scheduler> | undefined;
     const draining = new Set<Promise<void>>();
-    function reset() {
+    function stopWorker() {
       worker.abort();
       const pending = queue?.close();
       if (pending) {
@@ -214,6 +251,14 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
         pending.finally(() => draining.delete(pending));
       }
       queue = undefined;
+    }
+    function startWorker() {
+      worker = new AbortController();
+      if (!paused && provider && current.agents.length)
+        queue = scheduler(db, provider, worker.signal, current, refresh, telemetry);
+    }
+    function reset() {
+      stopWorker();
       scan = undefined;
       current = policy({ projects: [] }, []);
     }
@@ -232,18 +277,38 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
         } catch {
           // Unresolvable roots must never restore the previous permissions.
           version = '';
-          return { policy: current, cold };
+          return { policy: current, cold, paused, telemetry };
         }
-        worker = new AbortController();
-        if (provider && current.agents.length)
-          queue = scheduler(db, provider, worker.signal, current, refresh);
-        scan = watcher(db, current, e => queue?.event(e));
+        startWorker();
+        scan = watcher(db, current, observe);
+        if (version) telemetry.publish({ type: 'config_updated', projectCount: current.count });
         version = next;
       }
-      return { policy: current, cold, onClaim: queue?.onClaim };
+      return { policy: current, cold, paused, telemetry, onClaim: queue?.onClaim };
     }
     const stop = () => controller.abort();
     const close = await serve(db, refresh, stop, provider ? 'inference' : 'collect');
+    let closeUi;
+    try {
+      closeUi = uiPort === false ? undefined : await serveUi(db, uiPort, {
+        refresh, telemetry, provider,
+        edited(project) {
+          // Discard in-flight model output based on the previous document revision.
+          queue?.edited(project);
+          cold(project);
+        },
+        setPaused(value) {
+          if (paused === value) return;
+          paused = value;
+          if (paused) stopWorker();
+          else startWorker();
+          telemetry.publish({ type: 'daemon_state', paused });
+        },
+      });
+    } catch (error) {
+      await close();
+      throw error;
+    }
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     function tick() {
@@ -264,7 +329,7 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
       );
     clearInterval(timer);
     reset();
-    await Promise.all([close(), ...draining]);
+    await Promise.all([closeUi?.(), close(), ...draining]);
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
     return { stopped: true };

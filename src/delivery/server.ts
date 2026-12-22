@@ -12,17 +12,20 @@ import { Collector } from '../ingest/collector.js';
 import { claimCold } from '../agent/inject.js';
 
 type Access = {
+  paused?: boolean;
+  telemetry?: import('../telemetry.js').Telemetry;
   policy: Policy;
   cold: (project: string) => string;
   onClaim?: (project: string, session: string) => () => boolean;
 };
 
-function claim(store: Store, req: Packet, { policy, cold, onClaim }: Access, retryCold?: boolean) {
+function claim(store: Store, req: Packet, { policy, cold, onClaim, paused, telemetry }: Access, retryCold?: boolean) {
+  if (paused) return;
   const { agent, sessionId, cwd, workspacePaths } = req;
   if ((agent !== 'claude' && agent !== 'codex' && agent !== 'antigravity' && agent !== 'opencode') ||
       typeof sessionId !== 'string' || !sessionId.trim() || !policy.agents.includes(agent)) return;
   const now = Date.now();
-  return store.transaction(() => {
+  const result = store.transaction(() => {
     const old = store.query(
       `SELECT id,epoch,project_id,cwd,json_extract(meta_json,'$.hookSeen') seen FROM sessions
        WHERE agent=? AND native_id=? AND lane='main'`,
@@ -45,12 +48,17 @@ function claim(store: Store, req: Packet, { policy, cold, onClaim }: Access, ret
       RETURNING body,id,fingerprint`,
       )
       .get(now, session.id, session.epoch, project, now);
-    if (ready) return { packet: ready };
+    if (ready) return { packet: ready, project, session, cold: false };
     const allowCold = retryCold ?? !old?.seen;
     const pending = onClaim?.(project, String(session.id));
     if (retryCold === undefined && pending?.()) return { pending, allowCold };
-    if (allowCold) return { packet: claimCold(store, project, String(session.id), cold(project), now) };
+    if (allowCold) return { project, session, cold: true, packet: claimCold(store, project, String(session.id), cold(project), now) };
   });
+  if (result?.packet) telemetry?.publish({
+    type: 'brief_claimed', projectId: result.project, sessionId: String(result.session.id),
+    id: String(result.packet.id), cold: result.cold,
+  });
+  return result;
 }
 
 async function removeStale(path: string) {

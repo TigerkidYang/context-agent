@@ -1,0 +1,151 @@
+import { createServer, type IncomingMessage } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ModelProvider } from '../agent/provider.js';
+import { updateDoc } from '../agent/runner.js';
+import { hooksConfig } from '../hooks.js';
+import { redact } from '../ingest/io.js';
+import { rejectLink } from '../platform/paths.js';
+import { policy, readConfig, saveConfig, type Policy, type ProjectConfig } from '../store/config.js';
+import type { Store } from '../store/db.js';
+import { atomicWrite, listDocs } from '../store/docs.js';
+import type { Telemetry } from '../telemetry.js';
+import { snapshots } from './snapshot.js';
+
+interface Controls {
+  refresh(): { policy: Policy; paused: boolean };
+  setPaused(value: boolean): void;
+  edited(project: string): void;
+  telemetry: Telemetry;
+  provider?: ModelProvider;
+}
+
+async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 1024 * 1024) throw Error();
+    chunks.push(chunk);
+  }
+  const value = JSON.parse(Buffer.concat(chunks).toString());
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error();
+  return value;
+}
+
+export async function serveUi(store: Store, port: number, controls: Controls) {
+  const { dir } = store;
+  const { telemetry, provider } = controls;
+  const snapshot = snapshots(store, telemetry);
+  const token = randomBytes(32).toString('hex');
+  const encode = (data: unknown) => JSON.stringify(data, (_, v) =>
+    typeof v === 'string' ? redact(v.replaceAll(token, '[redacted]'), Infinity) : v);
+  const file = join(dir, 'run', 'ui.json');
+  rejectLink(file);
+  const server = createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const send = (data: unknown, status = 200) => {
+      const json = encode(data);
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(json);
+    };
+    try {
+      const { pathname, searchParams } = new URL(req.url!, 'http://127.0.0.1');
+      if (req.headers.authorization !== 'Bearer ' + token && searchParams.get('token') !== token)
+        return send({ error: 'Unauthorized' }, 401);
+      const method = req.method;
+      const route = method + ' ' + pathname;
+      if (route === 'GET /api/stream') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(': connected\n\n');
+        const unsubscribe = telemetry.subscribe(entry => {
+          if (!res.write('event: ' + entry.type + '\ndata: ' + encode(entry) + '\n\n')) res.destroy();
+        });
+        res.once('close', unsubscribe);
+        return;
+      }
+      if (route === 'POST /api/daemon/pause' || route === 'POST /api/daemon/resume') {
+        const paused = pathname.endsWith('/pause');
+        controls.setPaused(paused);
+        return send({ paused });
+      }
+      const missing = () => send({ error: 'Not found' }, 404);
+      if (route === 'GET /api/status') {
+        const { paused, policy } = controls.refresh();
+        const hooks = Object.fromEntries(['claude', 'codex', 'antigravity'].map(agent =>
+          [agent, hooksConfig(dir, agent)]));
+        return send({ running: true, paused, pid: process.pid, dataDir: dir, hooks,
+          projectCount: policy.count, provider: provider?.backend ?? null, model: provider?.model ?? null });
+      }
+      if (route === 'GET /api/projects') {
+        const { ids } = controls.refresh().policy;
+        return send(readConfig(dir).projects.map(({ name, paths, agents }, index) => {
+          const id = ids[index];
+          const counts = store.query(`SELECT count(*) sessionCount,max(last_event_ms) lastActivityMs,
+            (SELECT count(*) FROM injections WHERE project_id=?) briefCount FROM sessions WHERE project_id=?`)
+            .get(id, id);
+          return { id, index, name, paths, agents, docCount: listDocs(dir, id).length, ...counts };
+        }));
+      }
+      const item = /^\/api\/projects\/(\d+)$/.exec(pathname);
+      if (route === 'POST /api/projects' || (item && (method === 'PATCH' || method === 'DELETE'))) {
+        const fields = method === 'DELETE' ? {} : await body(req);
+        if (Object.keys(fields).some(k => !['name', 'paths', 'agents'].includes(k))) throw Error();
+        const config = readConfig(dir);
+        const projects = config.projects;
+        const index = item ? Number(item[1]) : projects.length;
+        if (item && !projects[index]) return missing();
+        if (method === 'DELETE') projects.splice(index, 1);
+        else {
+          const entry = { ...projects[index], ...fields } as ProjectConfig;
+          if (projects.some((p, i) => i !== index && p.name === entry.name)) throw Error();
+          projects[index] = entry;
+        }
+        policy(config, []); // Resolve roots before replacing a working configuration.
+        saveConfig(dir, config);
+        const { ids } = controls.refresh().policy;
+        return send({ ok: true, index, id: method === 'DELETE' ? undefined : ids[index] });
+      }
+      const project = /^\/api\/projects\/([a-f0-9]{64})\/(snapshot|doc)$/.exec(pathname);
+      if (!project) return missing();
+      const [, projectId, action] = project;
+      const edit = method === 'POST' && action === 'doc' ? await body(req) : undefined;
+      if (!controls.refresh().policy.ids.includes(projectId)) return missing();
+      if (method === 'GET' && action === 'snapshot') return send(snapshot(projectId));
+      if (!edit) return missing();
+      const { path, content } = edit;
+      if (typeof path !== 'string' || typeof content !== 'string') throw Error();
+      const change = updateDoc(store, projectId, path, content);
+      if (change) {
+        controls.edited(projectId);
+        telemetry.publish({ type: 'briefs_invalidated', projectId, count: change.invalidated });
+        telemetry.publish({ type: 'doc_updated', projectId, ...change });
+      }
+      send(change ?? { path, added: 0, deleted: 0, invalidated: 0 });
+    } catch {
+      if (!res.headersSent) send({ error: 'Invalid request' }, 400);
+      else res.destroy();
+    }
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', resolve);
+    });
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error();
+    port = address.port;
+    atomicWrite(file, JSON.stringify({ url: 'http://127.0.0.1:' + port, port, token, pid: process.pid }));
+  } catch (error) {
+    server.close();
+    throw error;
+  }
+  return async () => {
+    rmSync(file, { force: true });
+    await new Promise<void>(resolve => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+  };
+}
