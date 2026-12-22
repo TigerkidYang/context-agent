@@ -76,3 +76,9 @@
 - **可信中立的注入信封（防 Prompt Injection 误判）**：统一使用 `<context-agent-note id="..." fp="..." source="local-project-memory">` 信封（同时保持旧 `[CA ...]` 回声检测兼容），在头部明确说明来自 Context Agent 外部记忆库而非仓库文件、且新版本覆盖旧版本；严禁将内部记忆文件名（`decisions.md` / `OVERVIEW.md` / `index.md`）当作仓库文件引用或暴露给目标 Agent。
 - **低延迟整理与原子作废**：仅对已完结轮次（`turn.complete`）触发整理，避免未完结 `user_input` 占锁；预注入 `OVERVIEW.md` 与 `decisions.md`（≤6,000B）、采用 8 位短出处 `(ref: xxxxxxxx)` 压缩文档体积、跳过写入后的无意义确认轮次，并为 OpenAI 推理模型默认 `reasoning.effort = "low"`（支持 `CA_OPENAI_REASONING_EFFORT` 覆盖）；任意文档写入同事务原子作废该项目所有未领取的旧 `ready` Brief；`claim` 在同项目整理/简报进行中时通过前导空白保活并短时等待（最多 7s，Hook 首字节超时 500ms，离线仍 <100ms 静默退出）。
 - **契约保真与信号纯度**：`curate` 严禁将单会话私有分工范围记为全局约束，更新专题文档时非破坏性保留其他会话仍生效的契约并逐字保留请求头/端点/字段名/错误码；`briefSession` 严禁复读目标会话自身的 `recent`，上限放宽至 1,000 字符（冷启动 700 字符）以完整传递多字段契约修订；后台推理推荐使用完整版 `gpt-5.4` 以避免小模型在复杂 `supersede` 时序上的反转。
+
+---
+
+## D9. 桌面端 App 架构（Electron 薄壳 + 本地回环控制面 API/SSE，已定）
+- **形态与解耦**：核心库（`src/`）继续保持零外部运行依赖；新增轻量 `node:http` 回环控制面（`127.0.0.1` + Token 鉴权 + SSE 实时事件流，端口/地址写入 `<dataDir>/run/ui.json`）。桌面端放在独立 `desktop/` 子目录（Electron 薄壳 + `electron-builder` 双平台 Windows/macOS 打包），提供系统托盘常驻、原生目录选择器与自动托管/连接本地 Daemon。
+- **视觉与可视化基线**：严格采用 DevTools / Honeycomb 风格的克制中性深色实时多泳道轨迹（4 Agent + Context Agent 实时生长时间轴，直观展示回合、采集、整理、作废、简报待领取/已领取生命周期）+ 下方活动/简报/采集轮次与实时记忆文档编辑双栏；严禁发光圆球或装饰性科幻动效。
