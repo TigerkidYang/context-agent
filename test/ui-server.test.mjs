@@ -18,7 +18,7 @@ async function fixture(t, disabled = false) {
   mkdirSync(transcripts, { recursive: true });
   mkdirSync(cwd);
   const file = join(dir, 'run', 'ui.json');
-  const child = spawn(process.execPath, ['dist/cli.js', 'start', '--data-dir', dir,
+  const child = spawn(process.execPath, ['dist/cli.js', 'daemon', '--data-dir', dir,
     '--provider', 'mock', '--poll-ms', '40', '--agent', 'claude', ...(disabled ? ['--no-ui'] : ['--ui-port', '0'])], {
     env: { ...process.env, CLAUDE_CONFIG_DIR: host }, stdio: ['ignore', 'pipe', 'inherit'],
   });

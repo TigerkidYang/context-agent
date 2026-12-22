@@ -23,7 +23,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm install --prefix desktop --no-audit --no-fund
+      - run: npm ci --prefix desktop --no-audit --no-fund
       - name: Smoke test with Electron as the daemon runtime
         run: npm --prefix desktop run smoke
         env:

@@ -23,3 +23,6 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: node --check desktop/main.cjs
+      - run: node --check desktop/preload.cjs
+      - run: node --check desktop/renderer/app.js

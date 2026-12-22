@@ -1,92 +1,106 @@
 <h1 align="center">Context Agent</h1>
 
-<p align="center">让并行开发同一项目的多个 Coding Agent 在本机共享上下文。</p>
-
-<p align="center">
-  <a href="https://github.com/TigerkidYang/context-agent/actions/workflows/ci.yml"><img src="https://github.com/TigerkidYang/context-agent/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Status" /></a>
-  <img src="https://img.shields.io/badge/Node.js-%3E%3D22.22-10B981" alt="Node.js &gt;=22.22" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-38BDF8" alt="License MIT" /></a>
-  <img src="https://img.shields.io/badge/Runtime%20Deps-0-CBD5E1" alt="Zero Runtime Deps" />
-</p>
-
 <p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a></p>
 
-<img src="assets/hero-sync.webp" width="100%" alt="Context Agent 读取四个本地会话，将 Claude Code 的「导出结果为空时返回 []」决策写入 decisions.md，仅同步给负责调用方的 Codex。Antigravity 和 OpenCode 继续工作，不受打扰。" />
+<p align="center">
+  <a href="https://github.com/TigerkidYang/context-agent/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/context-agent/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
+  <a href="https://github.com/TigerkidYang/context-agent/actions/workflows/desktop-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/context-agent/desktop-release.yml?label=Desktop%20Release" alt="Desktop Release"></a>
+  <img src="https://img.shields.io/badge/Node.js-22%2B-43853D" alt="Node.js 22+">
+  <a href="package.json"><img src="https://img.shields.io/badge/Zero%20Core%20Dependencies-2563EB" alt="Zero Core Dependencies"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B" alt="License MIT"></a>
+</p>
 
-**当前可用** · 里程碑 1 支持只读采集本机会话并建立离线 SQLite 索引。上图演示规划中的投递流程。当前 CLI 不会安装 Hook 或注入消息。
+**让多个编程智能体共享项目决策。** Context Agent 读取本机会话，用 Markdown 记录项目知识，在其他智能体开始工作或主动查询时提供相关变更。
 
-## 为什么选择 Context Agent？
+![Claude Code 将空导出结果改为空数组，Codex 收到更新后的接口约定](assets/hero-sync.webp)
 
-- **并行开发时，只同步相关决策。** Claude Code 把导出接口的空结果改为 `[]`。负责调用方的 Codex 在下次请求时就需要知道这条约定，负责登录页的 OpenCode 则可以继续工作，不被打扰。
-- **让决策有据可查。** 独立的 Context Agent 将跟踪各会话中的变更，主动修订 Markdown 文档并保留来源。开发者可以直接查阅决策及其演变，无需从向量检索返回的片段中拼凑结论。
-- **给每次任务设定上限。** 每次判断是否投递、整理文档时，执行器都从空上下文开始，按需读取相关回合。大任务按主题拆分，完整历史留在磁盘上。
+## 桌面应用
 
-## 支持的 Coding Agent
+通过五条泳道查看四个智能体和 Context Agent 的实时轨迹。对照时间线检查简报、浏览活动或编辑项目文档。截图中的实时工作区使用合成数据。
 
-当前版本已包含四种只读采集器。推送和查询两列列出[规划中的接入方式](docs/design/context-agent-architecture.md)，状态列记录[在 Windows 隔离环境中对各宿主的实测结果](docs/research/comparison.md)。
+![桌面工作区展示两个项目、等待 Codex 领取的简报和 Ledger Service 文档树](assets/desktop-preview.png)
 
-| Agent | 本地存储 | 主动推送 | 按需查询 | 验证状态 |
+## 智能体支持矩阵
+
+最后一列的命令均以 `context-agent` 开头。
+
+| 智能体 | 会话采集 | 实时推送（Hook / 插件） | 按需查询（MCP / 工具） | 配置命令 |
 | --- | --- | --- | --- | --- |
-| Claude Code | JSONL | `SessionStart` / `UserPromptSubmit` | stdio MCP | 已在请求中捕获 Hook 上下文 |
-| Codex | SQLite + JSONL | 同上，需信任 Hook | stdio MCP | 已捕获受信任 Hook 注入内容 |
-| Antigravity | JSONL + SQLite | `SessionStart` / `PreInvocation` | stdio MCP | 已验证实时读取，注入待验证 |
-| OpenCode | SQLite WAL | 插件 · `experimental.chat.system.transform` | 原生插件工具和 stdio MCP | 已在系统提示中捕获注入内容 |
+| Claude Code | JSONL | `SessionStart`、`UserPromptSubmit` | stdio MCP | `hooks-config --agent claude`<br>`mcp-config --agent claude` |
+| Codex（CLI 和桌面版） | SQLite + JSONL | `SessionStart`、`UserPromptSubmit`（需授权信任） | stdio MCP | `hooks-config --agent codex`<br>`mcp-config --agent codex` |
+| Antigravity | JSONL + SQLite | `SessionStart`、`PreInvocation` | stdio MCP | `hooks-config --agent antigravity`<br>`mcp-config --agent antigravity` |
+| OpenCode | SQLite（WAL） | v1 插件 · `experimental.chat.system.transform` | 原生工具 + stdio MCP | `hooks-config --agent opencode`<br>`mcp-config --agent opencode` |
 
-## 系统架构
+Hook 能否执行取决于宿主版本和权限。Antigravity 的注入效果仍需在真实宿主中验证。
 
-<img src="assets/architecture.svg" width="100%" alt="目标架构包含四种本地采集器、SQLite、Markdown 项目记忆、无状态执行器和推送与查询双通道。" />
+## 快速开始
 
-四种采集器把事件统一写入七张 SQLite 表，再按回合生成 `TurnView` 摘要。按设计，执行器每次判断投递最多读取 4,000 个 token，整理文档最多读取 12,000 个 token。内容指纹与平台标记共同防止已投递的文本被当成新信息再次收录。
-
-## 快速开始（里程碑 1 — 只读基础）
-
-安装 **Node.js 22.22.0 或更高版本**和 npm 后，在仓库根目录运行以下命令。
+准备 **Node.js 22.22.0 或更高版本**和 npm。在仓库根目录构建 CLI，注册希望共享上下文的项目。请将示例路径替换为本地项目路径。
 
 ```sh
-npm install
-npm run build
-node dist/cli.js doctor
-node dist/cli.js ingest
-node dist/cli.js inspect
+npm ci && npm run build
+npm link
+context-agent project add /workspace/ledger-service --agents claude,codex,antigravity,opencode
+context-agent project list
 ```
 
-1. `doctor` 检查本机有哪些数据源，以及能否读取。
-2. `ingest` 读取可用历史，将数据写入 `~/.context-agent/state.sqlite`，并在 `~/.context-agent/projects/` 下创建项目索引。源文件保持不变。用 `ingest --agent codex` 可以只采集 Codex。
-3. `inspect` 以 JSON 列出项目和会话。追加 `--turns --limit 5` 可以查看返回列表中首个会话最近的最多五条回合摘要。
+`npm link` 将本地构建的命令加入 PATH。也可跳过此步，用 `node dist/cli.js` 替代 `context-agent`。新项目默认启用全部四个智能体，可用 `--agents claude,codex` 缩小范围。
 
-索引可能包含私人会话内容，请妥善保存在本机。如需更换存储位置，请为上述三个 CLI 命令传入相同的 `--data-dir DIR`。
-
-## 连接智能体
+### 启动守护进程或桌面应用
 
 ```sh
-node dist/cli.js project add /path/to/repo
-node dist/cli.js hooks-config --agent opencode
-node dist/cli.js mcp-config --agent codex
-node dist/cli.js start
+context-agent daemon
 ```
 
-两个配置命令都支持 `claude`、`codex`、`antigravity` 和 `opencode`。将输出合并到对应宿主的配置中，保留已有条目。Codex 的 MCP 配置使用 TOML，其余片段均为 JSON。桌面端的 Hook 配置面板也支持逐项复制。
+守护进程在前台运行，默认仅采集会话，也可用 `context-agent start` 启动。如需自动整理文档和生成简报，请配置[模型服务](docs/research/model-providers.md)并指定服务启动。例如，设置 `OPENAI_API_KEY` 后运行 `context-agent daemon --provider openai-responses`。在另一终端执行 `context-agent status` 查看运行模式。
 
-推送需要运行守护进程。OpenCode v1 插件提供三个原生工具，用于列出文档、读取文档和搜索历史。MCP 还支持列出最近会话。每次查询都会检查项目授权，守护进程停止后也可查询。自定义数据目录时，请为各命令传入相同的 `--data-dir`。
+桌面应用会连接现有守护进程，未运行时会在本机启动一个。在仓库根目录运行以下命令。
 
 ```sh
-node dist/cli.js query --cwd /path/to/repo --search SQLite --limit 5
-node dist/cli.js query --cwd /path/to/repo --doc OVERVIEW.md
+cd desktop && npm ci && npm start
 ```
 
-## 路线图
+### 接入宿主
 
-- ✅ **里程碑 1** · 四家只读采集、SQLite 存储与离线回合查看。
-- 🚧 **里程碑 2** · 先用离线回放评估文档质量，再在隔离环境中验证 Claude Code → Codex 的投递与防回环机制。
-- 📋 **里程碑 3** · 验证 Antigravity 注入，在 macOS 上测试完整 CLI 流程。
+```sh
+context-agent hooks-config --agent codex
+context-agent mcp-config --agent codex
+```
 
-## 文档导航
+将输出片段合并到宿主配置，也可从桌面端的 Hook / MCP 抽屉复制。Codex 的 MCP 配置使用 TOML，其余片段使用 JSON。请在 Codex 中批准可信的 Hook。
 
-- [项目概念](docs/concept.md) · [设计决策](docs/decisions.md) · [待决问题](docs/open-questions.md)
-- [统一数据模型](docs/design/unified-data-model.md) · [系统架构与工作流](docs/design/context-agent-architecture.md)
-- [四家横向对比](docs/research/comparison.md) · [Claude Code](docs/research/claude-code.md) · [Codex](docs/research/codex.md) · [Antigravity](docs/research/antigravity.md) · [OpenCode](docs/research/opencode.md)
-- [多后端模型与订阅额度接入调研](docs/research/model-providers.md)
+**推送**需要守护进程运行。**按需查询**在守护进程停止后仍可读取已存数据。MCP 支持列出文档、读取文档、搜索历史和列出最近会话。OpenCode 还为前三项操作提供原生工具。
 
-## 许可证
+### 构建桌面发行包
 
-[MIT](LICENSE) © 2026 TigerkidYang
+完成根目录构建后，在各目标系统的仓库根目录运行以下命令。
+
+```sh
+npm ci --prefix desktop
+npm --prefix desktop run package
+```
+
+`desktop/dist/` 中会生成 Windows NSIS 安装包或 macOS 的 DMG 和 ZIP 文件（arm64 和 x64）。[发布工作流](.github/workflows/desktop-release.yml)支持手动运行或通过 `v*` 标签触发，并上传构建产物。
+
+## 架构
+
+采集器将本地事件统一写入 SQLite。配置模型后，系统会整理已完成的回合、更新 Markdown，并为相关会话准备简报。Hook 在下一个受支持的事件触发时领取简报。
+
+![本地会话采集、SQLite 索引、Markdown 记忆及推送与查询流程](assets/architecture.svg)
+
+## 安全与隐私保障
+
+- **默认 100% 本地优先。** 数据在本机采集，默认保存在 `~/.context-agent/`。启用远程模型后，会向服务商发送选定的上下文。接入的智能体也可能将查询结果发给其模型服务商。
+- **显式授权。** 守护进程按项目路径和智能体白名单运行，查询工具每次调用都重新检查权限。独立的 `ingest` 命令可导入未注册项目的历史。
+- **本地控制面。** HTTP 和实时事件流仅监听 `127.0.0.1`，均需令牌鉴权。
+- **自动脱敏。** 系统遮蔽可识别的密钥模式。请妥善保管会话记录、状态文件和配置片段。
+- **回声过滤。** 通过简报标记和指纹，避免已注入的内容再次进入回合摘要。
+
+## 文档与仓库导航
+
+| 路径 | 内容 |
+| --- | --- |
+| [src/](src/) · [desktop/](desktop/) · [test/](test/) | 核心与 CLI · Electron 应用 · 测试套件 |
+| [设计决策](docs/decisions.md) · [开放问题](docs/open-questions.md) | 已定方案与待验证事项 |
+| [智能体对比](docs/research/comparison.md) · [数据模型](docs/design/unified-data-model.md) | 宿主调研与事件结构 |
+| [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [MIT 许可](LICENSE) | 开发流程、私密报告与使用许可 |

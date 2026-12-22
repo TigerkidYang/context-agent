@@ -1,94 +1,106 @@
 <h1 align="center">Context Agent</h1>
 
-<p align="center">A local-first context layer for coding agents working in parallel on the same project.</p>
-
-<p align="center">
-  <a href="https://github.com/TigerkidYang/context-agent/actions/workflows/ci.yml"><img src="https://github.com/TigerkidYang/context-agent/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Status" /></a>
-  <img src="https://img.shields.io/badge/Node.js-%3E%3D22.22-10B981" alt="Node.js &gt;=22.22" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-38BDF8" alt="License MIT" /></a>
-  <img src="https://img.shields.io/badge/Runtime%20Deps-0-CBD5E1" alt="Zero Runtime Deps" />
-</p>
-
 <p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a></p>
 
-<img src="assets/hero-sync.webp" width="100%" alt="Context Agent reads four local sessions and records Claude Code’s decision to return [] for empty exports in decisions.md. Only Codex needs the update. Antigravity and OpenCode keep working uninterrupted." />
+<p align="center">
+  <a href="https://github.com/TigerkidYang/context-agent/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/context-agent/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
+  <a href="https://github.com/TigerkidYang/context-agent/actions/workflows/desktop-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/context-agent/desktop-release.yml?label=Desktop%20Release" alt="Desktop Release"></a>
+  <img src="https://img.shields.io/badge/Node.js-22%2B-43853D" alt="Node.js 22+">
+  <a href="package.json"><img src="https://img.shields.io/badge/Zero%20Core%20Dependencies-2563EB" alt="Zero Core Dependencies"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B" alt="License MIT"></a>
+</p>
 
-**Available today** · Milestone 1 reads local transcripts and builds an offline SQLite index. The animation shows the planned delivery flow. The CLI does not install hooks or inject messages.
+**Share project decisions across coding agents.** Context Agent reads local sessions, keeps project memory in Markdown, and delivers relevant changes when another agent starts work or asks for context.
 
-## Why Context Agent?
+![Claude Code changes the empty export response to an empty array. Codex receives the updated contract.](assets/hero-sync.webp)
 
-- **Keep parallel sessions in sync.** Claude Code changes the export API to return `[]` for empty results. Codex needs that contract for the caller on its next request. OpenCode can keep working on login without an interruption.
-- **Keep decisions readable.** A dedicated agent will follow changes across sessions, revise Markdown files and link decisions to their sources. You can review what changed without reconstructing a decision from vector search results.
-- **Bound each task.** The runner starts fresh for each routing or editing job. It reads only the relevant turns and splits large jobs by topic. Project history stays on disk.
+## Desktop App
 
-## Supported Coding Agents
+Follow four agents and Context Agent on a five-lane trace. Inspect a brief, review activity, or edit project documents alongside the timeline. This live workspace uses synthetic data.
 
-All four readers ship today. Push and pull describe the [planned integrations](docs/design/context-agent-architecture.md). Status reflects [isolated Windows tests](docs/research/comparison.md) of the host applications.
+![Desktop workspace with two projects, a pending Codex brief and the Ledger Service document tree](assets/desktop-preview.png)
 
-| Agent | Storage | Push | Pull | Status |
+## Agent support
+
+Run each setup command with the `context-agent` CLI.
+
+| Agent | Session ingest | Real-time push (hook/plugin) | On-demand pull (MCP/tools) | Setup commands |
 | --- | --- | --- | --- | --- |
-| Claude Code | JSONL | `SessionStart` / `UserPromptSubmit` | stdio MCP | Hook context captured |
-| Codex | SQLite + JSONL | Same hooks, trust required | stdio MCP | Trusted hooks captured |
-| Antigravity | JSONL + SQLite | `SessionStart` / `PreInvocation` | stdio MCP | Live reads verified, injection unverified |
-| OpenCode | SQLite WAL | Plugin · `experimental.chat.system.transform` | Native tools and stdio MCP | System context captured |
+| Claude Code | JSONL | `SessionStart`, `UserPromptSubmit` | stdio MCP | `hooks-config --agent claude`<br>`mcp-config --agent claude` |
+| Codex (CLI & Desktop) | SQLite + JSONL | `SessionStart`, `UserPromptSubmit` (trust required) | stdio MCP | `hooks-config --agent codex`<br>`mcp-config --agent codex` |
+| Antigravity | JSONL + SQLite | `SessionStart`, `PreInvocation` | stdio MCP | `hooks-config --agent antigravity`<br>`mcp-config --agent antigravity` |
+| OpenCode | SQLite (WAL) | v1 plugin · `experimental.chat.system.transform` | Native tools + stdio MCP | `hooks-config --agent opencode`<br>`mcp-config --agent opencode` |
+
+Hook execution depends on the host version and permissions. Antigravity injection still needs live verification.
+
+## Quick start
+
+Use **Node.js 22.22.0 or later** and npm. From the repository root, build the CLI and register a project you want to share. Replace the example path with your own.
+
+```sh
+npm ci && npm run build
+npm link
+context-agent project add /workspace/ledger-service --agents claude,codex,antigravity,opencode
+context-agent project list
+```
+
+`npm link` exposes the local build on your PATH. To skip linking, use `node dist/cli.js` in place of `context-agent`. New projects default to all four agents. Narrow the list with `--agents claude,codex`.
+
+### Start the daemon or Desktop App
+
+```sh
+context-agent daemon
+```
+
+The foreground daemon (`context-agent start` also works) collects sessions by default. For automatic document updates and briefs, configure a [model provider](docs/research/model-providers.md) and start with a provider flag, for example `context-agent daemon --provider openai-responses` with `OPENAI_API_KEY` set. Check the mode with `context-agent status` in another terminal.
+
+Desktop connects to the running daemon or starts one locally. From the repository root, run
+
+```sh
+cd desktop && npm ci && npm start
+```
+
+### Connect a host
+
+```sh
+context-agent hooks-config --agent codex
+context-agent mcp-config --agent codex
+```
+
+Merge the printed snippets into the host configuration or copy them from the Desktop Hook / MCP drawer. Codex MCP uses TOML. All other snippets use JSON. Approve trusted hooks in Codex.
+
+**Push** needs a running daemon. **Pull** works against stored data even when the daemon stops. MCP lists and reads documents, searches history and lists recent sessions. OpenCode also exposes the first three operations as native tools.
+
+### Build desktop releases
+
+After the root build, run these commands from the repository root on each target OS.
+
+```sh
+npm ci --prefix desktop
+npm --prefix desktop run package
+```
+
+Find the Windows NSIS installer or macOS DMG and ZIP files (arm64 and x64) in `desktop/dist/`. The [release workflow](.github/workflows/desktop-release.yml) uploads artifacts on manual runs and `v*` tags.
 
 ## Architecture
 
-<img src="assets/architecture.svg" width="100%" alt="Target architecture with four local readers, SQLite, Markdown memory, a stateless runner and push and pull delivery." />
+Readers normalize local events into SQLite. A configured model reviews completed turns, updates Markdown and prepares session-specific briefs. Hooks claim ready briefs at the next supported event.
 
-The four readers normalize events into seven SQLite tables and group them into `TurnView` digests. The planned runner caps input at 4,000 tokens for routing and 12,000 for document updates. Fingerprints and platform markers keep delivered text from feeding back into memory.
+![Local session readers, SQLite index, Markdown memory and push and pull delivery](assets/architecture.svg)
 
-## Quick Start (Milestone 1 — Read-Only Foundation)
+## Security & privacy guarantees
 
-From the repository root with Node.js **22.22.0 or later** and npm installed, run
+- **100% local-first by default.** Collection and storage run locally under `~/.context-agent/`. A remote provider receives selected context when enabled. Connected agents may send retrieved text to their own providers.
+- **Opt-in scope.** The daemon uses project paths and agent allowlists. Pull tools recheck access on every request. Standalone `ingest` can import unregistered history.
+- **Local control plane.** HTTP and live events bind to `127.0.0.1` and require a token.
+- **Automatic secret redaction** masks recognized patterns. Treat transcripts, state files and configuration snippets as private.
+- **Echo filtering** uses note markers and fingerprints to keep delivered briefs out of subsequent turn summaries.
 
-```sh
-npm install
-npm run build
-node dist/cli.js doctor
-node dist/cli.js ingest
-node dist/cli.js inspect
-```
+## Documentation & repository map
 
-1. `doctor` checks which local sources are present and readable.
-2. `ingest` reads available histories and writes to `~/.context-agent/state.sqlite` plus a project index under `~/.context-agent/projects/`. Source files stay untouched. Use `ingest --agent codex` to limit collection to one agent.
-3. `inspect` lists projects and sessions as JSON. Add `--turns --limit 5` to see up to five recent turn digests for the first session returned.
-
-The index may contain private transcript content. Keep it local. To change the destination, pass the same `--data-dir DIR` to all three commands.
-
-## Connect an agent
-
-```sh
-node dist/cli.js project add /path/to/repo
-node dist/cli.js hooks-config --agent opencode
-node dist/cli.js mcp-config --agent codex
-node dist/cli.js start
-```
-
-Use `claude`, `codex`, `antigravity` or `opencode` with either config command. Merge the output into the host configuration, preserving existing entries. Codex MCP uses TOML. The other snippets use JSON. The desktop Hook drawer also copies each snippet.
-
-Push requires a running daemon. The OpenCode v1 plugin adds three native tools for listing and reading documents and searching history. MCP adds recent sessions too. Queries check project opt-in on each call and work with the daemon stopped. Use the same `--data-dir` throughout if you change the default.
-
-```sh
-node dist/cli.js query --cwd /path/to/repo --search SQLite --limit 5
-node dist/cli.js query --cwd /path/to/repo --doc OVERVIEW.md
-```
-
-## Roadmap
-
-- ✅ **Milestone 1** · Read-only adapters, SQLite storage and offline turn inspection.
-- 🚧 **Milestone 2** · Evaluate document quality through offline replay, then test Claude Code → Codex delivery and loop prevention in isolation.
-- 📋 **Milestone 3** · Verify Antigravity injection and test the full CLI workflow on macOS.
-
-## Documentation
-
-The design notes and research reports are in Chinese.
-
-- [Concept](docs/concept.md) · [Decisions](docs/decisions.md) · [Open questions](docs/open-questions.md)
-- [Unified data model](docs/design/unified-data-model.md) · [Architecture and workflows](docs/design/context-agent-architecture.md)
-- [Cross-agent comparison](docs/research/comparison.md) · [Claude Code](docs/research/claude-code.md) · [Codex](docs/research/codex.md) · [Antigravity](docs/research/antigravity.md) · [OpenCode](docs/research/opencode.md)
-- [Model providers & subscription auth](docs/research/model-providers.md)
-
-## License
-
-[MIT](LICENSE) © 2026 TigerkidYang
+| Path | Contents |
+| --- | --- |
+| [src/](src/) · [desktop/](desktop/) · [test/](test/) | Core and CLI · Electron app · test suite |
+| [Decisions](docs/decisions.md) · [Open questions](docs/open-questions.md) | Design choices and remaining validation |
+| [Agent comparison](docs/research/comparison.md) · [Data model](docs/design/unified-data-model.md) | Host research and event schema (Chinese) |
+| [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) | Development, private reporting and reuse |

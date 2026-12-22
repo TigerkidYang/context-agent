@@ -82,3 +82,12 @@
 ## D9. 桌面端 App 架构（Electron 薄壳 + 本地回环控制面 API/SSE，已定）
 - **形态与解耦**：核心库（`src/`）继续保持零外部运行依赖；新增轻量 `node:http` 回环控制面（`127.0.0.1` + Token 鉴权 + SSE 实时事件流，端口/地址写入 `<dataDir>/run/ui.json`）。桌面端放在独立 `desktop/` 子目录（Electron 薄壳 + `electron-builder` 双平台 Windows/macOS 打包），提供系统托盘常驻、原生目录选择器与自动托管/连接本地 Daemon。
 - **视觉与可视化基线**：严格采用 DevTools / Honeycomb 风格的克制中性深色实时多泳道轨迹（4 Agent + Context Agent 实时生长时间轴，直观展示回合、采集、整理、作废、简报待领取/已领取生命周期）+ 下方活动/简报/采集轮次与实时记忆文档编辑双栏；严禁发光圆球或装饰性科幻动效。
+
+---
+
+## D10. 四个智能体的推送与按需查询（已实现）
+
+- Claude Code、Codex 和 Antigravity 通过 Hook 领取简报。OpenCode v1 插件通过 `experimental.chat.system.transform` 注入简报，并提供列出文档、读取文档和搜索历史三个原生工具。
+- 四个宿主共用零外部运行依赖的 stdio MCP 服务。除上述三项操作外，MCP 还可列出最近会话。推送依赖运行中的守护进程，查询可直接读取本地数据。
+- 查询层每次调用都重新核对项目授权和宿主智能体白名单，并对返回的文本进行密钥脱敏。撤销项目授权后，后续查询即被拒绝。
+- 桌面端 Hook / MCP 抽屉按宿主展示可复制的推送和查询配置，与 CLI 的 `hooks-config`、`mcp-config` 共用生成逻辑。用户自行合并到宿主配置。

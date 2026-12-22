@@ -50,7 +50,7 @@ async function main() {
   const limit = Number(v.limit ?? (cmd === 'inspect' ? 20 : Number.MAX_SAFE_INTEGER));
   if (
     positionals.length !== 1 ||
-    !['start', 'stop', 'status', 'hooks-config', 'mcp-config', 'query', 'doctor', 'ingest', 'inspect', 'replay'].includes(cmd) ||
+    !['daemon', 'start', 'stop', 'status', 'hooks-config', 'mcp-config', 'query', 'doctor', 'ingest', 'inspect', 'replay'].includes(cmd) ||
     !selected.every((a) => agents.includes(a)) ||
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
@@ -77,7 +77,7 @@ async function main() {
     for (let i = 0; i < 100 && existsSync(pid); i++) await delay(50);
     return { stopped: !existsSync(pid) };
   }
-  if (cmd === 'start') {
+  if (cmd === 'daemon' || cmd === 'start') {
     const poll = Number(v['poll-ms'] ?? 2000);
     if (!Number.isSafeInteger(poll) || poll < 1 || poll > 2147483647) throw Error('usage');
     let provider;
@@ -152,7 +152,7 @@ try {
     e instanceof QueryError || (e instanceof Error && safeMessages.includes(e.message))
       ? e.message
       : e instanceof Error && (e.message === 'usage' || e instanceof TypeError)
-        ? 'context-agent project add DIR [--path DIR] [--agents LIST] [--name NAME] | list | remove NAME_OR_PATH [--data-dir DIR]\ncontext-agent start|stop|status|hooks-config|mcp-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N] [--ui-port N] [--no-ui]\ncontext-agent query --cwd DIR (--search TEXT | --doc PATH) [--data-dir DIR]\ncontext-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
+        ? 'context-agent project add DIR [--path DIR] [--agents LIST] [--name NAME] | list | remove NAME_OR_PATH [--data-dir DIR]\ncontext-agent daemon|start|stop|status|hooks-config|mcp-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N] [--ui-port N] [--no-ui]\ncontext-agent query --cwd DIR (--search TEXT | --doc PATH) [--data-dir DIR]\ncontext-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
         : 'Operation failed. Check data directory, permissions and source availability.',
   );
   process.exitCode = 1;
