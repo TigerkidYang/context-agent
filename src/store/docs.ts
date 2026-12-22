@@ -23,7 +23,8 @@ function root(dir: string, project: string) {
 function docPath(dir: string, project: string, name: string) {
   let path = root(dir, project);
   if (!name.endsWith('.md')) throw Error('Invalid document');
-  for (const segment of name.split('/')) {
+  const parts = name.split('/');
+  for (const [i, segment] of parts.entries()) {
     // Reject Windows device names, alternate streams and trailing-dot aliases on all hosts.
     if (
       !segment ||
@@ -33,10 +34,16 @@ function docPath(dir: string, project: string, name: string) {
       throw Error('Invalid document');
     path = join(path, segment);
     rejectLink(path);
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (i < parts.length - 1) {
+      if (/^overview\.md$/i.test(segment) || (stat && !stat.isDirectory())) throw Error('Invalid document');
+    } else if (stat && !stat.isFile()) throw Error('Invalid document');
   }
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (stat && !stat.isFile()) throw Error('Invalid document');
   return path;
+}
+
+export function docMtime(dir: string, project: string, name: string) {
+  return lstatSync(docPath(dir, project, name), { throwIfNoEntry: false })?.mtimeMs ?? null;
 }
 
 export function listDocs(dir: string, project: string) {

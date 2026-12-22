@@ -241,7 +241,7 @@ function drawDel(d, X) {
   const x = Math.max(-12, X(d.t)),
     end = d.claimAt ?? d.invAt ?? NOW,
     xe = Math.min(W + 12, X(end)),
-    st = d.state,
+    st = d.state === 'expired' ? 'invalidated' : d.state,
     hl = hover === d.id;
   const col =
     st === 'ready'
@@ -491,9 +491,12 @@ $('#projects').onclick = async (e) => {
   const row = e.target.closest('[data-project]');
   if (!row) return;
   if (!search.hidden) toggleSearch(false);
-  if (row.dataset.project === selectedId || mutating) return;
+  const id = row.dataset.project;
+  if (id === (pendingProjectId ?? selectedId) || mutating) return;
   if (editing && !(await saveEdit())) return;
-  await refresh(row.dataset.project);
+  pendingProjectId = id;
+  await refresh(id);
+  if (pendingProjectId === id) pendingProjectId = undefined;
 };
 document.addEventListener('keydown', (e) => {
   if ($('#modal').classList.contains('show')) {
@@ -574,6 +577,7 @@ const empty = () => ({
 let view = empty(),
   projects = [],
   selectedId,
+  pendingProjectId,
   status,
   connection,
   stream;
@@ -907,9 +911,10 @@ $('#left').onclick = (e) => {
 
 // Keep the editor mounted across snapshots. A write from another session must
 // neither move focus to a new tab nor silently replace a draft.
+// These two paths only affect presentation when present in the snapshot.
+const overview = 'OVERVIEW.md';
 const cold = '.cold-start.txt';
-const coreDocs = ['OVERVIEW.md', 'decisions.md', 'pitfalls.md', cold];
-let activeDoc = coreDocs[0],
+let activeDoc,
   editing,
   follow = true;
 const revisions = new Map();
@@ -917,36 +922,71 @@ const drafts = new Map();
 const docByPath = (path) => view.docs.find((d) => d.path === path);
 const docsVisible = () => !panel.inert && panel.dataset.mode === 'docs';
 
-function updateChips() {
-  // Keep a newly written topic reachable from the header even with the drawer closed.
-  const paths = coreDocs.concat([...revisions.keys()].filter((p) => !coreDocs.includes(p)));
-  const chips = $('#docChips');
-  chips.innerHTML = paths
-    .map(
-      (p) => `<button class="doc-chip${revisions.has(p) ? ' writing' : ''}"
-    title="${esc(p)}" data-doc="${esc(p)}" aria-pressed="${docsVisible() && activeDoc === p}"
-    ${selected() ? '' : 'disabled'}>${esc(p)}</button>`,
-    )
-    .join('');
+function updateDocsButton() {
+  const button = $('#docsBtn');
+  button.textContent = '记忆文档 (' + view.docs.length + ')';
+  button.classList.toggle('writing', view.docs.some(({ path }) => revisions.has(path)));
+  button.setAttribute('aria-expanded', String(docsVisible()));
 }
-function renderDocTabs() {
-  updateChips();
-  const paths = new Set([...coreDocs, ...view.docs.map((d) => d.path)]);
-  if (editing) paths.add(activeDoc);
-  $('#docTabs').innerHTML = [...paths]
-    .map(
-      (path) =>
-        `<button class="tab doc${path === activeDoc ? ' on' : ''}${revisions.has(path) ? ' writing' : ''}"
-      data-doc="${esc(path)}" title="${esc(path)}">${esc(path)}<span class="w"></span></button>`,
-    )
-    .join('');
-  if (docsVisible())
-    $('#docTabs .on')?.scrollIntoView({ container: 'nearest', inline: 'nearest', block: 'nearest' });
-  $('#editBtn').hidden = !selected() || activeDoc === cold;
+
+function buildTree() {
+  const root = new Map();
+  for (const { path } of view.docs) {
+    if (path === cold) continue;
+    const parts = path.split('/');
+    const file = parts.pop();
+    let folder = root;
+    for (const name of parts) {
+      if (!folder.has(name)) folder.set(name, new Map());
+      folder = folder.get(name);
+    }
+    folder.set(file, path);
+  }
+  return root;
+}
+
+function fileRow(path, label) {
+  const classes = [path === cold ? 'snapshot' : '', revisions.has(path) ? 'writing' : ''];
+  return `<button class="${classes.join(' ')}" data-doc="${esc(path)}" title="${esc(path)}"
+    aria-current="${path === activeDoc}">${esc(label)}</button>`;
+}
+
+function renderDocTree() {
+  updateDocsButton();
+  const tree = $('#docTree');
+  const collapsed = new Set(Array.from(tree.querySelectorAll('details:not([open])'), el => el.dataset.folder));
+  const current = docByPath(activeDoc)?.path || '';
+  const reveal = tree.dataset.active !== current;
+  tree.dataset.active = current;
+  function rows(folder, prefix = '') {
+    const rank = ([name, value]) =>
+      !prefix && name === overview && typeof value === 'string' ? 0 : value instanceof Map ? 1 : 2;
+    return [...folder]
+      .sort((a, b) => rank(a) - rank(b) || a[0].localeCompare(b[0]))
+      .map(([name, value]) => {
+        if (typeof value === 'string') return fileRow(value, name);
+        const path = prefix + name + '/';
+        const open = !collapsed.has(path) || (reveal && activeDoc?.startsWith(path));
+        return `<details data-folder="${esc(path)}" ${open ? 'open' : ''}>
+          <summary>${esc(name)}/</summary>${rows(value, path)}</details>`;
+      })
+      .join('');
+  }
+  tree.innerHTML = rows(buildTree()) + (docByPath(cold) ? fileRow(cold, '冷启动快照') : '');
+  const toggle = $('#treeToggle');
+  toggle.textContent = current || (editing ? '新建 · ' + activeDoc : '文件目录');
+  toggle.title = activeDoc || '';
+  toggle.disabled = !view.docs.length;
+  tree.hidden = toggle.disabled || toggle.getAttribute('aria-expanded') === 'false';
+  if (reveal && docsVisible())
+    tree.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', container: 'nearest' });
+  $('#newDoc').disabled = !selected() || !!editing;
+  $('#editBtn').hidden = !editing && (!activeDoc || activeDoc === cold);
   $('#editBtn').textContent = editing ? '保存' : '编辑';
   $('#cancelEdit').hidden = !editing;
 }
 async function openDoc(path) {
+  if (!docByPath(path)) return toast('文档已不存在');
   if (editing && path !== activeDoc && !(await saveEdit())) {
     showPanel('docs');
     return;
@@ -959,15 +999,38 @@ async function openDoc(path) {
     renderDoc();
   }
 }
-for (const bar of [$('#docTabs'), $('#docChips')]) {
-  bar.onwheel = (e) => {
-    if (!e.deltaX) bar.scrollLeft += e.deltaY;
-  };
-  bar.onclick = (e) => {
-    const b = e.target.closest('[data-doc]');
-    if (b) openDoc(b.dataset.doc);
-  };
-}
+$('#docsBtn').onclick = () => showPanel('docs');
+$('#treeToggle').onclick = () => {
+  const tree = $('#docTree');
+  tree.hidden = !tree.hidden;
+  $('#treeToggle').setAttribute('aria-expanded', String(!tree.hidden));
+};
+$('#docTree').onclick = (e) => {
+  const file = e.target.closest('[data-doc]');
+  if (file) openDoc(file.dataset.doc);
+};
+$('#newDoc').onclick = () => {
+  $('#newDocForm').hidden = false;
+  $('#newPath').focus();
+};
+$('#cancelNew').onclick = () => {
+  $('#newDocForm').hidden = true;
+  $('#newPath').value = '';
+};
+$('#newDocForm').onsubmit = (e) => {
+  e.preventDefault();
+  const path = $('#newPath').value.trim();
+  if (
+    !path.endsWith('.md') ||
+    path.includes('\\') ||
+    path.includes(':') ||
+    path.split('/').some((part) => !part || part.endsWith('.') || part.endsWith(' '))
+  )
+    return toast('请输入有效的 Markdown 相对路径（.md）');
+  if (view.docs.some((d) => d.path.toLowerCase() === path.toLowerCase()))
+    return toast('文档已存在，请从目录中打开');
+  beginEdit(path);
+};
 $('#followBtn').onclick = () => {
   follow = !follow;
   $('#followBtn').setAttribute('aria-pressed', String(follow));
@@ -1019,7 +1082,9 @@ function renderDiff(old, content, line) {
   return html.join('');
 }
 function renderDoc() {
-  renderDocTabs();
+  if (!editing && !docByPath(activeDoc))
+    activeDoc = docByPath(overview)?.path ?? view.docs.find((d) => d.path !== cold)?.path ?? view.docs[0]?.path;
+  renderDocTree();
   if (editing) return;
   const d = docByPath(activeDoc),
     wrap = $('#docWrap');
@@ -1027,14 +1092,7 @@ function renderDoc() {
     ? '更新于 ' + new Date(d.mtimeMs).toLocaleString('zh-CN') + (activeDoc === cold ? ' · 只读' : '')
     : '';
   if (!d) {
-    wrap.innerHTML =
-      '<div class="empty">' +
-      (!selected()
-        ? '添加项目后，此处将显示它的记忆文档。'
-        : activeDoc === cold
-          ? '尚未生成冷启动缓存。'
-          : '点击编辑创建 ' + esc(activeDoc) + '。') +
-      '</div>';
+    wrap.innerHTML = '<div class="empty">暂无记忆文档，等待会话整理或点击新建</div>';
     return;
   }
   if (activeDoc === cold) {
@@ -1071,32 +1129,35 @@ function syncDocs(previous, initial) {
       const timer = setTimeout(() => {
         revisions.delete(d.path);
         if (activeDoc === d.path) renderDoc();
-        else renderDocTabs();
+        else renderDocTree();
       }, 4500);
       revisions.set(d.path, { timer, content: previous.find((x) => x.path === d.path)?.content ?? '' });
     }
     const latest = changed
       .filter((d) => d.path !== cold)
-      .sort(
-        (a, b) => Number(a.path === 'index.md') - Number(b.path === 'index.md') || b.mtimeMs - a.mtimeMs,
-      )[0];
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
     if (follow && docsVisible() && !editing && latest && latest.path !== activeDoc) {
       activeDoc = latest.path;
       $('#docWrap').scrollTop = 0;
     }
-    if (docByPath(activeDoc) && !changed.some((d) => d.path === activeDoc)) return renderDocTabs();
+    if (docByPath(activeDoc) && !changed.some((d) => d.path === activeDoc)) return renderDocTree();
   }
   renderDoc();
 }
 $('#editBtn').onclick = () => {
   if (editing) return saveEdit();
-  editing = { id: selectedId, path: activeDoc, content: docByPath(activeDoc)?.content || '' };
-  $('#docWrap').innerHTML = '<textarea class="editor" id="ed" spellcheck="false"></textarea>';
-  $('#ed').value = editing.content;
-  $('#ed').focus();
-  renderDocTabs();
-  $('#docMeta').textContent = '编辑中 · 保存后作废待领取简报';
+  beginEdit(activeDoc, docByPath(activeDoc).content);
 };
+function beginEdit(path, original, text = original ?? '', expectedMtimeMs = docByPath(path)?.mtimeMs ?? null) {
+  $('#cancelNew').click();
+  activeDoc = path;
+  editing = { id: selectedId, path, content: original, expectedMtimeMs };
+  $('#docWrap').innerHTML = '<textarea class="editor" id="ed" spellcheck="false"></textarea>';
+  $('#ed').value = text;
+  $('#ed').focus();
+  renderDocTree();
+  $('#docMeta').textContent = '编辑中 · 保存后作废待领取简报';
+}
 $('#cancelEdit').onclick = () => {
   editing = null;
   renderDoc();
@@ -1105,12 +1166,16 @@ async function saveEdit() {
   if (!editing || editing.saving) return false;
   const { id, content: original } = editing,
     content = $('#ed').value;
-  if (content === original) {
+  if (original === undefined && !content.trim()) {
+    toast('请输入文档内容');
+    return false;
+  }
+  if (content === original?.replaceAll('\r\n', '\n')) {
     editing = null;
     renderDoc();
     return true;
   }
-  if (id !== selectedId || original !== (docByPath(activeDoc)?.content || '')) {
+  if (id !== selectedId || original !== docByPath(activeDoc)?.content) {
     toast('文档已变更，请复制草稿后取消并重新编辑');
     return false;
   }
@@ -1119,7 +1184,7 @@ async function saveEdit() {
   $('#ed').readOnly = true;
   $('#cancelEdit').disabled = true;
   try {
-    await api('projects/' + id + '/doc', 'POST', { path: activeDoc, content });
+    await api('projects/' + id + '/doc', 'POST', { path: activeDoc, content, expectedMtimeMs: draft.expectedMtimeMs });
     await refresh();
     if (editing !== draft) return false;
     editing = null;
@@ -1128,6 +1193,7 @@ async function saveEdit() {
     return true;
   } catch (error) {
     toast(error.message);
+    if (error.status === 409) await refresh();
     return false;
   } finally {
     draft.saving = false;
@@ -1167,15 +1233,15 @@ function showPanel(mode, body = '') {
   panel.inert = false;
   panel.classList.add('open');
   $('#panelToggle').setAttribute('aria-expanded', 'true');
-  if (docs) renderDocTabs();
-  else updateChips();
+  if (docs) renderDocTree();
+  else updateDocsButton();
 }
 function closePanel() {
   if (panel.contains(document.activeElement)) $('#panelToggle').focus();
   panel.inert = true;
   panel.classList.remove('open');
   $('#panelToggle').setAttribute('aria-expanded', 'false');
-  updateChips();
+  updateDocsButton();
 }
 $('#closePanel').onclick = closePanel;
 $('#panelToggle').onclick = () => {
@@ -1413,6 +1479,8 @@ async function api(path, method = 'GET', body) {
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
   });
+  if (res.status === 409)
+    throw Object.assign(Error('保存冲突，磁盘上的文档已变更。请复制草稿后取消并重新编辑'), { status: 409 });
   if (!res.ok)
     throw Error(
       res.status === 400 ? '请求无效，请检查名称、绝对路径或文档内容' : 'Daemon HTTP ' + res.status,
@@ -1427,7 +1495,7 @@ function updateStatus(next) {
   $('#daemonTxt').textContent = !status ? '正在重连…' : status.paused ? 'Daemon 已暂停' : 'Daemon 运行中';
   $('#model').textContent = status?.model || status?.provider || (status ? '仅采集' : '');
   $('#daemonBtn').disabled = $('#hookBtn').disabled = !status;
-  $('#daemonBtn').title = status?.paused ? '恢复 Daemon' : '暂停 Daemon';
+  $('#daemonBtn').title = [status?.paused ? '恢复 Daemon' : '暂停 Daemon', status?.model].filter(Boolean).join('\n');
   refreshLanes();
 }
 // Serialize user navigation and SSE refreshes. A burst from the old project
@@ -1441,7 +1509,7 @@ function refresh(preferred, full = true) {
   return queue;
 }
 async function loadSnapshot(ticket, preferred, full) {
-  if (ticket !== serial) return;
+  if (ticket !== serial || !connection) return;
   try {
     if (full) {
       const [state, list] = await Promise.all([api('status'), api('projects')]);
@@ -1461,11 +1529,13 @@ async function loadSnapshot(ticket, preferred, full) {
         hover = tipHit = null;
         for (const { timer } of revisions.values()) clearTimeout(timer);
         revisions.clear();
-        activeDoc = coreDocs[0];
+        activeDoc = undefined;
+        $('#cancelNew').click();
+        $('#treeToggle').setAttribute('aria-expanded', 'true');
         tip.classList.remove('show');
         $('#nowBtn').click();
         if (editing) {
-          drafts.set(editing.id, { doc: editing.path, text: $('#ed').value, original: editing.content });
+          drafts.set(editing.id, { ...editing, text: $('#ed').value });
           editing = null;
           toast('项目已移除，草稿暂存至本次应用退出');
         }
@@ -1490,12 +1560,8 @@ async function loadSnapshot(ticket, preferred, full) {
       if (initial && drafts.has(selectedId)) {
         const draft = drafts.get(selectedId);
         drafts.delete(selectedId);
-        activeDoc = draft.doc;
-        renderDoc();
         showPanel('docs');
-        $('#editBtn').click();
-        $('#ed').value = draft.text;
-        editing.content = draft.original;
+        beginEdit(draft.path, draft.content, draft.text, draft.expectedMtimeMs);
       }
       initial = false;
     } else renderDoc();
@@ -1539,8 +1605,10 @@ function receive(message) {
     schedule(true);
   } else if (e.projectId === selectedId) schedule(false);
 }
-let retryTimer;
-function retry() {
+let retryTimer, connecting, generation = 0;
+function retry(source = generation) {
+  if (source !== generation) return;
+  generation++;
   stream?.close();
   connection = null;
   serial++;
@@ -1548,15 +1616,24 @@ function retry() {
   clearTimeout(retryTimer);
   retryTimer = setTimeout(() => connect(true), 2000);
 }
-async function connect(reconnecting = false) {
+function connect(reconnecting = false) {
+  connecting ??= openStream(reconnecting, ++generation).finally(() => {
+    connecting = undefined;
+  });
+  return connecting;
+}
+async function openStream(reconnecting, source) {
   try {
-    connection = await (reconnecting ? window.desktop.reconnect() : window.desktop.getConnection());
+    const next = await (reconnecting ? window.desktop.reconnect() : window.desktop.getConnection());
+    if (source !== generation) return;
+    connection = next;
+    stream?.close();
     const { url, token, platform } = connection;
     document.body.dataset.platform = platform;
     stream = new EventSource(url + '/api/stream?token=' + encodeURIComponent(token));
     // Subscribe first so events arriving during the initial snapshot are not lost.
-    stream.onopen = () => schedule(true);
-    stream.onerror = retry;
+    stream.onopen = () => source === generation && schedule(true);
+    stream.onerror = () => retry(source);
     for (const name of [
       'daemon_state',
       'config_updated',
@@ -1571,11 +1648,11 @@ async function connect(reconnecting = false) {
       'brief_echoed',
       'doc_updated',
     ]) {
-      stream.addEventListener(name, receive);
+      stream.addEventListener(name, event => source === generation && receive(event));
     }
   } catch (error) {
     toast(error.message);
-    retry();
+    retry(source);
   }
 }
 

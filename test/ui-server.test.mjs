@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { Store } from '../dist/store/db.js';
 import { requestIpc } from '../dist/platform/ipc.js';
 import { lineDiff } from '../dist/agent/runner.js';
+import { hooksConfig } from '../dist/hooks.js';
 
 async function fixture(t, disabled = false) {
   const root = mkdtempSync(join(tmpdir(), 'ca-ui-'));
@@ -115,6 +116,57 @@ test('project changes persist and immediately change IPC policy', async t => {
   await api('projects/' + id + '/snapshot', 'GET', undefined, 404);
 });
 
+test('Windows Electron hooks work with and without Node on PATH', { skip: process.platform !== 'win32' }, t => {
+  t.mock.property(process, 'versions', { ...process.versions, electron: '40' });
+  t.mock.property(process, 'env', { ...process.env, PATH: join(process.execPath, '..') });
+  const command = () => hooksConfig('C:/work/sk-plan', 'claude').hooks.SessionStart[0].hooks[0].command;
+  assert.match(command(), /^node /);
+  process.env.PATH = '';
+  const fallback = command();
+  assert.match(fallback, /^powershell\.exe /);
+  assert.match(Buffer.from(fallback.split(' ').at(-1), 'base64').toString('utf16le'), /ELECTRON_RUN_AS_NODE/);
+});
+
+test('structured paths survive redaction and the UI token never does', async t => {
+  const { api, project, token } = await fixture(t);
+  const paths = ['C:/work/sk-plan'];
+  await api('projects', 'POST', { ...project, paths, name: token });
+  const [row] = await api('projects');
+  assert.deepEqual(row.paths, paths);
+  assert.equal(row.name, '[redacted]');
+});
+
+test('initial import after project registration refreshes the UI', async t => {
+  const { api, event, project, turn } = await fixture(t);
+  turn('existing');
+  const { id } = await api('projects', 'POST', project);
+  await event('config_updated');
+  await event('config_updated');
+  assert.equal((await api('projects/' + id + '/snapshot')).stats.turns, 1);
+});
+
+test('reject collisions before creating directories and protect newer document revisions', async t => {
+  const { api, project, dir } = await fixture(t);
+  const { id } = await api('projects', 'POST', project);
+  const base = 'projects/' + id;
+  const save = (path, expectedMtimeMs, status, content = 'original') =>
+    api(base + '/doc', 'POST', { path, content, expectedMtimeMs }, status);
+  for (const path of ['OVERVIEW.md/notes.md', 'nested/overview.MD/notes.md'])
+    await save(path, undefined, 400);
+  assert.equal(existsSync(join(dir, 'projects', id, 'OVERVIEW.md')), false);
+  assert.deepEqual((await api(base + '/snapshot')).docs, []);
+  const path = 'sk-plan.md';
+  await save(path, null, 200);
+  await save(path + '/notes.md', undefined, 400);
+  const doc = async () => (await api(base + '/snapshot')).docs.find(d => d.path === path);
+  const { mtimeMs } = await doc();
+  assert.deepEqual(await save(path, mtimeMs - 1, 409, 'stale'), { error: 'Conflict' });
+  await save(path, null, 409, 'duplicate');
+  assert.equal((await doc()).content, 'original');
+  await save(path, mtimeMs, 200, 'new');
+  assert.equal((await doc()).content, 'new');
+});
+
 test('manual writes, ready invalidation, cold claims and project snapshot', async t => {
   const { api, event, project, dir, claim } = await fixture(t);
   const { id } = await api('projects', 'POST', project);
@@ -136,6 +188,14 @@ test('manual writes, ready invalidation, cold claims and project snapshot', asyn
   const before = await api(base + '/snapshot');
   assert.equal(before.stats.briefs, 2);
   assert.equal(before.briefs.find(b => b.id === 'r').state, 'ready');
+  const db = new Store(dir);
+  try {
+    db.query("UPDATE injections SET expires_ms=? WHERE id='r'").run(Date.now());
+    const snapshot = await api(base + '/snapshot');
+    assert.equal(snapshot.briefs.find(b => b.id === 'r').state, 'expired');
+  } finally {
+    db.close();
+  }
   const change = await edit('OVERVIEW.md', '# Summary\n- Second');
   assert.deepEqual(change, { path: 'OVERVIEW.md', added: 1, deleted: 1, invalidated: 1 });
   assert.equal((await event('briefs_invalidated')).count, 1);

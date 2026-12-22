@@ -47,9 +47,10 @@ function snapshot(store: Store, telemetry: Telemetry, project: string,
   const stat = statSync(cache, { throwIfNoEntry: false });
   if (stat?.isFile()) docs.push({ path: '.cold-start.txt', size: stat.size,
     mtimeMs: stat.mtimeMs, content: readFileSync(cache, 'utf8') });
-  const briefs = store.query(`SELECT i.id,i.session_id sessionId,s.agent,i.state,
+  const briefs = store.query(`SELECT i.id,i.session_id sessionId,s.agent,
+    CASE WHEN i.state='ready' AND i.expires_ms<=? THEN 'expired' ELSE i.state END state,
     i.created_ms createdMs,i.claimed_ms claimedMs,i.body FROM injections i
-    JOIN sessions s ON s.id=i.session_id WHERE i.project_id=? ORDER BY created_ms DESC LIMIT 50`).all(project);
+    JOIN sessions s ON s.id=i.session_id WHERE i.project_id=? ORDER BY created_ms DESC LIMIT 50`).all(Date.now(), project);
   const totals = store.query(`SELECT count(*) briefs, count(*) FILTER (WHERE state='echoed') echoed,
     avg(claimed_ms-created_ms) avgClaimMs FROM injections WHERE project_id=?`).get(project);
   const { spans, events, curated } = telemetry.recent(project);

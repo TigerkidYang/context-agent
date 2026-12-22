@@ -280,8 +280,9 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
           return { policy: current, cold, paused, telemetry };
         }
         startWorker();
-        scan = watcher(db, current, observe);
-        if (version) telemetry.publish({ type: 'config_updated', projectCount: current.count });
+        const notifyConfig = () => telemetry.publish({ type: 'config_updated', projectCount: current.count });
+        scan = watcher(db, current, observe, version ? notifyConfig : undefined);
+        if (version) notifyConfig();
         version = next;
       }
       return { policy: current, cold, paused, telemetry, onClaim: queue?.onClaim };

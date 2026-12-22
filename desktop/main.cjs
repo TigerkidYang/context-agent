@@ -52,11 +52,19 @@ async function start() {
   if (existing) return existing;
   const child = spawn(process.execPath, [daemon, 'start', '--data-dir', dataDir], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
     detached: true,
     windowsHide: true,
   });
-  let failure;
+  let failure, exited;
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => {
+    stderr = (stderr + chunk).slice(-4096);
+  });
+  child.stderr.unref();
+  child.once('exit', (code, signal) => {
+    exited = signal ?? code;
+  });
   child.once('error', (error) => {
     failure = error;
   });
@@ -68,7 +76,9 @@ async function start() {
     const ready = await discover();
     if (ready) return ready;
     if (failure) throw failure;
+    if (exited != null) throw Error('Daemon 已退出 (' + exited + ')\n' + stderr.trim());
   } while (Date.now() < deadline);
+  if (stderr.trim()) throw Error(stderr.trim());
   throw Error('无法连接 Daemon。请检查 dist/cli.js 和数据目录，并确认未启用 --no-ui。');
 }
 

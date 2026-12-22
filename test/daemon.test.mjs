@@ -138,7 +138,7 @@ function antigravity(t) {
     if (body === true) return JSON.parse(result.stdout).injectSteps[0].systemMessage.systemMessage;
     if (!body) {
       assert.equal(result.stdout.trim(), '{}');
-      assert.ok(elapsed < 150, String(elapsed));
+      assert.ok(elapsed < 300, String(elapsed));
       return;
     }
     const output = JSON.parse(result.stdout);

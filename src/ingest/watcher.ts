@@ -13,7 +13,8 @@ function stamp(path: string) {
   return stat ? [stat.ino, stat.mtimeMs, stat.size].join(':') : '';
 }
 
-export function watcher(store: Store, policy: Policy, notify: (event: UnifiedEvent) => void) {
+export function watcher(store: Store, policy: Policy, notify: (event: UnifiedEvent) => void,
+  onInitialIngest?: () => void) {
   const hosts = roots();
   const denied = new Set<string>();
   const signatures = new Map<Agent, Map<string, string>>();
@@ -55,6 +56,7 @@ export function watcher(store: Store, policy: Policy, notify: (event: UnifiedEve
       const after = store.maxSeq();
       const initial = !signatures.has(agent);
       const stats = sync(store, { agents: [agent], hosts, changed, policy, denied, full: initial })[agent];
+      if (initial && store.maxSeq() > after) onInitialIngest?.();
       if (!initial) for (const event of store.events({ after })) notify(event);
       if (!stats.errors) signatures.set(agent, next);
     }

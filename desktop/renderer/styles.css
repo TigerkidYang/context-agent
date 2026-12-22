@@ -100,8 +100,7 @@ main {
   -webkit-app-region: drag;
 }
 .top button,
-.brand button,
-#docChips {
+.brand button {
   -webkit-app-region: no-drag;
 }
 .top {
@@ -263,35 +262,18 @@ footer {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#docChips {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  min-width: 0;
-}
-.doc-chip {
-  flex: none;
+#docsBtn {
   position: relative;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  font: 11px/23px var(--mono);
-  color: var(--fg2);
-  background: var(--bg1);
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  padding: 0 9px;
 }
-.doc-chip:hover,
-.doc-chip[aria-pressed='true'],
+#docsBtn:hover,
+#docsBtn[aria-expanded='true'],
 #panelToggle[aria-expanded='true'] {
   color: var(--fg);
   background: var(--bg3);
   border-color: var(--line2);
 }
-.doc-chip.writing::after {
+#docsBtn.writing::after {
   content: '';
   position: absolute;
   top: 3px;
@@ -640,21 +622,6 @@ button:focus-visible,
   font: 10.5px var(--mono);
   color: var(--fg3);
 }
-.tab.doc {
-  font-family: var(--mono);
-  font-size: 11.5px;
-}
-.tab .w {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--green);
-  animation: blink 1s infinite;
-  display: none;
-}
-.tab.writing .w {
-  display: block;
-}
 @keyframes blink {
   50% {
     opacity: 0.25;
@@ -989,22 +956,78 @@ button.ev,
 }
 #docs {
   display: grid;
-  grid-template-rows: 40px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
 }
-#docTabs {
-  overflow-x: auto;
-  overflow-y: hidden;
+#docWrap {
+  grid-row: 4;
 }
-#docTabs::-webkit-scrollbar {
-  height: 3px;
+.tree-head,
+#newDocForm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
 }
-#docTabs::-webkit-scrollbar-thumb {
-  border: none;
-  background: var(--line2);
+#treeToggle,
+#newPath {
+  flex: 1;
+  min-width: 0;
 }
-#docTabs button {
-  flex: none;
+#treeToggle,
+#docTree button,
+#docTree summary {
+  display: block;
+  text-align: left;
+  font: 12px/26px var(--mono);
+  color: var(--fg2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+#treeToggle::before {
+  content: '▾ ';
+}
+#treeToggle[aria-expanded='false']::before {
+  content: '▸ ';
+}
+#docTree {
+  max-height: min(26vh, 230px);
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+}
+#docTree details {
+  margin-left: 14px;
+}
+#docTree summary {
+  display: list-item;
+  margin-left: -14px;
+  padding-left: 4px;
+}
+#docTree button {
+  width: 100%;
+  padding: 0 18px;
+  border-radius: 4px;
+}
+#docTree .snapshot {
+  border-top: 1px solid var(--line);
+  color: var(--fg3);
+}
+#docTree :is(button, summary):hover,
+#docTree [aria-current='true'] {
+  background: var(--bg3);
+  color: var(--fg);
+}
+#docTree .writing::before {
+  content: '';
+  display: inline-block;
+  margin: 0 7px 2px -12px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--green);
 }
 #docMeta:not(:empty) {
   padding: 7px 20px;
@@ -1275,7 +1298,7 @@ button:disabled {
   .top {
     gap: 4px;
   }
-  .doc-chip {
+  #docsBtn {
     padding: 0 6px;
     font-size: 10px;
   }

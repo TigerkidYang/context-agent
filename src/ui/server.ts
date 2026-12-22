@@ -9,7 +9,7 @@ import { redact } from '../ingest/io.js';
 import { rejectLink } from '../platform/paths.js';
 import { policy, readConfig, saveConfig, type Policy, type ProjectConfig } from '../store/config.js';
 import type { Store } from '../store/db.js';
-import { atomicWrite, listDocs } from '../store/docs.js';
+import { atomicWrite, docMtime, listDocs } from '../store/docs.js';
 import type { Telemetry } from '../telemetry.js';
 import { snapshots } from './snapshot.js';
 
@@ -39,8 +39,12 @@ export async function serveUi(store: Store, port: number, controls: Controls) {
   const { telemetry, provider } = controls;
   const snapshot = snapshots(store, telemetry);
   const token = randomBytes(32).toString('hex');
-  const encode = (data: unknown) => JSON.stringify(data, (_, v) =>
-    typeof v === 'string' ? redact(v.replaceAll(token, '[redacted]'), Infinity) : v);
+  const encode = (data: unknown) => JSON.stringify(data, (key, value) => {
+    if (key === 'intent' || key === 'trace') return value.map((s: string) => redact(s, Infinity));
+    if (typeof value !== 'string') return value;
+    const clean = value.replaceAll(token, '[redacted]');
+    return ['name', 'body', 'content'].includes(key) ? redact(clean, Infinity) : clean;
+  });
   const file = join(dir, 'run', 'ui.json');
   rejectLink(file);
   const server = createServer(async (req, res) => {
@@ -127,8 +131,12 @@ export async function serveUi(store: Store, port: number, controls: Controls) {
       if (!controls.refresh().policy.ids.includes(projectId)) return missing();
       if (method === 'GET' && action === 'snapshot') return send(snapshot(projectId));
       if (!edit) return missing();
-      const { path, content } = edit;
+      const { path, content, expectedMtimeMs } = edit;
       if (typeof path !== 'string' || typeof content !== 'string') throw Error();
+      if (expectedMtimeMs !== undefined) {
+        if (expectedMtimeMs !== null && typeof expectedMtimeMs !== 'number') throw Error();
+        if (docMtime(dir, projectId, path) !== expectedMtimeMs) return send({ error: 'Conflict' }, 409);
+      }
       const change = updateDoc(store, projectId, path, content);
       if (change) {
         controls.edited(projectId);

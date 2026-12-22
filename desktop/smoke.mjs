@@ -178,6 +178,16 @@ try {
   const wait = (expr) => until(() => evaluate(expr), expr);
   const click = (sel) => evaluate('document.querySelector(' + JSON.stringify(sel) + ').click()');
   await wait('!!document.querySelector("#first")');
+  assert.ok(await evaluate('document.querySelector("#daemonBtn").title.includes("mock")'));
+  assert.ok(await evaluate(`(async () => {
+    const stale = stream;
+    window.desktop.reconnect = window.desktop.getConnection;
+    const first = connect(true);
+    const shared = first === connect(true);
+    await first;
+    stale.onerror();
+    return shared && stream !== stale && stream.readyState !== EventSource.CLOSED;
+  })()`));
   assert.equal(await evaluate('document.querySelectorAll(".lane").length'), 5);
   const panelIs = (mode) =>
     wait(
@@ -231,14 +241,51 @@ try {
   await wait('document.querySelector("#daemonTxt").textContent.includes("暂停")');
   await api('daemon/resume', {});
   await wait('document.querySelector("#daemonTxt").textContent.includes("运行")');
-  const chip = (path) => click(`#docChips [data-doc="${path}"]`);
-  await chip('OVERVIEW.md');
+  const openFile = async (path) => {
+    await click('#docsBtn');
+    await click(`#docTree [data-doc="${path}"]`);
+  };
+  const checkFiles = async () => {
+    const paths = (await api(base + '/snapshot')).docs.map(d => d.path);
+    assert.deepEqual(
+      await evaluate('Array.from(document.querySelectorAll("#docTree [data-doc]"), el => el.dataset.doc).sort()'),
+      paths.sort(),
+    );
+    assert.equal(await evaluate('document.querySelector("#docsBtn").textContent'), `记忆文档 (${paths.length})`);
+  };
+  const createDoc = async (path, content) => {
+    await click('#newDoc');
+    await evaluate('document.querySelector("#newPath").value=' + JSON.stringify(path));
+    await click('#newDocForm .line');
+    await checkFiles();
+    await evaluate('document.querySelector("#ed").value=' + JSON.stringify(content));
+    await click('#editBtn');
+    await wait('!editing && !!document.querySelector("#doc")');
+    assert.equal(readFileSync(join(data, 'projects', id, path), 'utf8'), content);
+    await checkFiles();
+  };
+  await click('#docsBtn');
   await panelIs('docs');
   await wait('document.querySelector("#panel").getBoundingClientRect().right <= innerWidth + 1');
   assert.equal(
     await evaluate('document.querySelector("#panel").offsetHeight'),
     await evaluate('innerHeight - 46'),
   );
+  await checkFiles();
+  await wait('document.querySelector("#docWrap").textContent.includes("暂无记忆文档，等待会话整理或点击新建")');
+  await createDoc('notes/release.md', '# Release');
+  const release = join(data, 'projects', id, 'notes/release.md');
+  writeFileSync(release, '# Release\r\n');
+  await evaluate('refresh()');
+  await click('#editBtn');
+  await click('#editBtn');
+  await wait('!editing');
+  assert.equal(readFileSync(release, 'utf8'), '# Release\r\n');
+  await click('#treeToggle');
+  await wait('document.querySelector("#docTree").hidden && document.querySelector("#doc").checkVisibility()');
+  await click('#treeToggle');
+  await createDoc('OVERVIEW.md', '# Summary');
+  assert.equal(await evaluate('document.querySelector("#docTree").firstElementChild.dataset.doc'), 'OVERVIEW.md');
   await click('#editBtn');
   await evaluate('document.querySelector("#ed").value="# Summary\\n- First"');
   await click('#editBtn');
@@ -249,23 +296,32 @@ try {
   );
   await click('#followBtn');
   await api(base + '/doc', { path: 'pitfalls.md', content: '- Before' });
-  await wait('!!document.querySelector("#docChips .writing[data-doc=\\"pitfalls.md\\"]")');
+  await wait('!!document.querySelector("#docTree .writing[data-doc=\\"pitfalls.md\\"]")');
+  await wait('!!document.querySelector("#docsBtn.writing")');
   assert.equal(await evaluate('activeDoc'), 'OVERVIEW.md');
   await click('#followBtn');
   await api(base + '/doc', { path: 'nested/test.md', content: '# Changed over SSE\n- <b>literal</b>' });
   await wait('document.querySelector("#doc")?.textContent.includes("<b>literal</b>")');
-  await wait('document.querySelector("#docTabs").textContent.includes(".cold-start.txt")');
-  await click('#docTabs [data-doc="pitfalls.md"]');
+  await checkFiles();
+  const folder = '#docTree details[data-folder="nested/"]';
+  const nested = `document.querySelector('${folder} [data-doc="nested/test.md"]')`;
+  await wait(nested + '.checkVisibility()');
+  await click(folder + ' summary');
+  await wait(`!document.querySelector('${folder}').open && !${nested}.checkVisibility()`);
+  await click(folder + ' summary');
+  await wait(nested + '.checkVisibility()');
+  await wait('document.querySelector("#docTree").lastElementChild.textContent.trim() === "冷启动快照"');
+  await click('#docTree [data-doc="pitfalls.md"]');
   await wait('activeDoc==="pitfalls.md"');
   await click('#closePanel');
   await closed();
   await api(base + '/doc', { path: 'pitfalls.md', content: '- After' });
   await wait('docByPath("pitfalls.md")?.content === "- After" && panel.inert');
-  await chip('pitfalls.md');
+  await openFile('pitfalls.md');
   await wait(
     'document.querySelector("#doc .struck")?.textContent.includes("Before") && document.querySelector("#doc .added")?.textContent.includes("After")',
   );
-  await chip('.cold-start.txt');
+  await openFile('.cold-start.txt');
   await wait('!!document.querySelector(".cold") && document.querySelector("#editBtn").hidden');
   await click('#panelToggle');
   await closed();
@@ -327,7 +383,7 @@ try {
         message: { role, content, stop_reason: role === 'assistant' ? 'end_turn' : null },
       }) + '\n',
     );
-  await chip('pitfalls.md');
+  await openFile('pitfalls.md');
   await panelIs('docs');
   await click('[data-t=turns]');
   turn('user', 'must use real SSE');
@@ -390,7 +446,7 @@ try {
   await click('#editBtn');
   await evaluate('document.querySelector("#ed").value="unsaved draft"');
   await click('#hookBtn');
-  await chip('OVERVIEW.md');
+  await openFile('OVERVIEW.md');
   await wait('document.querySelector("#ed").value==="unsaved draft"');
   await click('#cancelEdit');
   await click('.ev[data-doc="nested/test.md"]');
@@ -418,6 +474,13 @@ try {
   await evaluate('document.querySelector("#mPath").value=' + JSON.stringify(join(root, 'second')));
   await click('#mOk');
   await wait('!mutating && document.querySelector("#projName").textContent==="second"');
+  await evaluate(`(() => {
+    const current = document.querySelector('[aria-current="true"][data-project]');
+    document.querySelector('[data-project="${id}"]').click();
+    current.click();
+    return queue;
+  })()`);
+  assert.equal(await evaluate('document.querySelector("#projName").textContent'), 'second');
   await click(`[data-project="${id}"]`);
   await wait('selectedId === ' + JSON.stringify(id) + ' && !initial');
   await click('#settingsBtn');

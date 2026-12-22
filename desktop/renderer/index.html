@@ -121,7 +121,7 @@
             </svg>
           </button>
           <div class="project-title"><strong id="projName"></strong><span id="projPath"></span></div>
-          <div id="docChips"></div>
+          <button class="btn" id="docsBtn" aria-controls="panel">记忆文档 (0)</button>
           <button class="btn" id="settingsBtn" title="项目设置">
             <svg
               width="13"
@@ -246,7 +246,16 @@
               </button>
             </div>
             <section id="docs">
-              <div class="bar" id="docTabs"></div>
+              <div class="tree-head">
+                <button id="treeToggle" aria-controls="docTree" aria-expanded="true"></button>
+                <button class="btn" id="newDoc">+ 新建</button>
+              </div>
+              <form id="newDocForm" hidden>
+                <input class="inp m" id="newPath" aria-label="Markdown 相对路径" placeholder="相对路径，例如 notes/release.md" required />
+                <button class="btn line">开始编辑</button>
+                <button class="btn" type="button" id="cancelNew">取消</button>
+              </form>
+              <nav class="scroll" id="docTree" aria-label="记忆文档"></nav>
               <div class="scroll" id="docWrap"></div>
               <div id="docMeta"></div>
             </section>

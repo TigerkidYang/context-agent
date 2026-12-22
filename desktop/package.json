@@ -27,10 +27,9 @@
       { "from": "../package.json", "to": "package.json" }
     ],
     "win": {
-      "target": ["nsis", "portable"]
+      "target": ["nsis"]
     },
     "nsis": { "artifactName": "Context-Agent-${version}-setup-${arch}.${ext}" },
-    "portable": { "artifactName": "Context-Agent-${version}-portable-${arch}.${ext}" },
     "mac": {
       "category": "public.app-category.developer-tools",
       "artifactName": "Context-Agent-${version}-mac-${arch}.${ext}",
