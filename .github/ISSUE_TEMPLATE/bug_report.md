@@ -1,9 +1,9 @@
 ---
 name: Bug report
-about: Report a reproducible problem
+about: Report a reproducible problem in Unus
 ---
 
-For vulnerabilities, follow SECURITY.md. Use synthetic data and remove paths, tokens and session content.
+For vulnerabilities, follow [SECURITY.md](https://github.com/TigerkidYang/unus/blob/main/SECURITY.md). Use synthetic data and remove paths, tokens and session content.
 
 ## Environment
 

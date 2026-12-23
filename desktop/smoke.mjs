@@ -18,7 +18,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { requestIpc } from '../dist/platform/ipc.js';
 
-const root = mkdtempSync(join(tmpdir(), 'ca-renderer-'));
+const root = mkdtempSync(join(tmpdir(), 'unus-renderer-'));
 const data = join(root, 'data'),
   repo = join(root, 'repo'),
   host = join(root, 'claude');
@@ -50,7 +50,7 @@ async function openPage(connection) {
       '--disable-background-networking',
       '--disable-default-apps',
       '--disable-gpu',
-      ...(process.env.CA_SINGLE_PROCESS
+      ...(process.env.UNUS_SINGLE_PROCESS
         ? ['--single-process', '--in-process-gpu', '--js-flags=--jitless']
         : []),
       '--window-size=1440,900',
@@ -133,7 +133,7 @@ async function openPage(connection) {
 try {
   mkdirSync(repo);
   mkdirSync(join(host, 'projects'), { recursive: true });
-  const runtime = process.env.CA_TEST_ELECTRON
+  const runtime = process.env.UNUS_TEST_ELECTRON
     ? createRequire(import.meta.url)('electron')
     : process.execPath;
   daemon = spawn(
@@ -189,6 +189,9 @@ try {
     return shared && stream !== stale && stream.readyState !== EventSource.CLOSED;
   })()`));
   assert.equal(await evaluate('document.querySelectorAll(".lane").length'), 5);
+  assert.equal(await evaluate('document.title'), 'Unus');
+  assert.equal(await evaluate('document.querySelector(".lane:last-child .nm").textContent'), 'Unus');
+  assert.equal(await evaluate('document.querySelector(".lane:last-child .badge").textContent'), 'UN');
   const panelIs = (mode) =>
     wait(
       `!document.querySelector('#panel').inert && document.querySelector('#panel').dataset.mode === "${mode}"`,
@@ -199,10 +202,10 @@ try {
       'document.querySelector("#panel").inert && document.querySelector("#panel").getBoundingClientRect().left >= innerWidth - 1',
     );
   const capture = async (suffix = '') => {
-    if (process.env.CA_SCREENSHOT) {
+    if (process.env.UNUS_SCREENSHOT) {
       const file = suffix
-        ? process.env.CA_SCREENSHOT.replace(/\.png$/i, '') + suffix + '.png'
-        : process.env.CA_SCREENSHOT;
+        ? process.env.UNUS_SCREENSHOT.replace(/\.png$/i, '') + suffix + '.png'
+        : process.env.UNUS_SCREENSHOT;
       writeFileSync(file, Buffer.from((await call('Page.captureScreenshot')).data, 'base64'));
     }
   };
@@ -338,11 +341,11 @@ try {
   await panelIs('brief');
   assert.match(
     await evaluate('document.querySelector("#briefMeta").textContent'),
-    /Context Agent → Claude Code/,
+    /Unus → Claude Code/,
   );
   await click('#copyBrief');
   assert.equal(await evaluate('window.copied'), claim.body);
-  assert.match(claim.body, /<context-agent-note/);
+  assert.match(claim.body, /<unus-note/);
   appendFileSync(
     join(host, 'projects', 'target.jsonl'),
     JSON.stringify({

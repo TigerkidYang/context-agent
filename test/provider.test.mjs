@@ -23,7 +23,7 @@ async function fixture(t, backend, reply, model = undefined) {
   const provider = createProvider(backend, {
     baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1',
     model,
-    keyEnv: 'CA_TEST_UNUSED',
+    keyEnv: 'UNUS_TEST_UNUSED',
   });
   return { provider, calls };
 }
@@ -35,7 +35,7 @@ const request = {
   timeoutMs: 2000,
 };
 test('Responses reasoning applies only to reasoning models and respects overrides', async t => {
-  const key = 'CA_OPENAI_REASONING_EFFORT';
+  const key = 'UNUS_OPENAI_REASONING_EFFORT';
   const previous = process.env[key];
   t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
   delete process.env[key];
@@ -167,17 +167,17 @@ test('abort and denied access suppress further requests', async (t) => {
   assert.throws(() => createProvider('openai-chat', { baseUrl: 'http://example.org' }));
 });
 test('local env takes precedence without printing values', (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), 'ca-env-'));
+  const cwd = mkdtempSync(join(tmpdir(), 'unus-env-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  writeFileSync(join(cwd, '.env.local'), 'CA_FIXTURE=local');
-  writeFileSync(join(cwd, '.env'), 'CA_FIXTURE=base\nCA_FALLBACK=ok');
+  writeFileSync(join(cwd, '.env.local'), 'UNUS_FIXTURE=local');
+  writeFileSync(join(cwd, '.env'), 'UNUS_FIXTURE=base\nUNUS_FALLBACK=ok');
   const url = new URL('../dist/agent/provider.js', import.meta.url);
   execFileSync(
     process.execPath,
     [
       '--input-type=module',
       '-e',
-      `import {loadEnv} from '${url}';loadEnv();if(process.env.CA_FIXTURE!=='local'||process.env.CA_FALLBACK!=='ok') process.exit(1)`,
+      `import {loadEnv} from '${url}';loadEnv();if(process.env.UNUS_FIXTURE!=='local'||process.env.UNUS_FALLBACK!=='ok') process.exit(1)`,
     ],
     { cwd },
   );

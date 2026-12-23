@@ -103,7 +103,7 @@ export function docExcerpt(text: string, limit: number) {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw
       .trimEnd()
-      .replace(/<\/?context-agent-note\b[^>]*>|\[\/?CA\b[^\]]*\]/gi, '')
+      .replace(/<\/?unus-note\b[^>]*>/gi, '')
       .replace(/[（(]\s*(?:(?:source|来源|出处)[:：]|session\s+`?[a-f0-9]{64})[^()（）]*[）)]/gi, '')
       .replace(/\bsource[:：]\s*\(?(?:events?|turns?|sessions?)\b.*$/i, '')
       .replace(/\s*\(ref:\s*[a-f0-9]{6,12}(?:\/[a-f0-9]{6,12})?\)/gi, '')

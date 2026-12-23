@@ -17,7 +17,7 @@ const AG = [
   { id: 'opencode', name: 'OpenCode', m: 'OC' },
 ];
 const AGM = Object.fromEntries(AG.map((a) => [a.id, a]));
-const LI = { codex: 0, claude: 1, antigravity: 2, opencode: 3, ca: 4 };
+const LI = { codex: 0, claude: 1, antigravity: 2, opencode: 3, unus: 4 };
 const esc = (s) =>
   String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const md = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -386,7 +386,7 @@ function buildLanes() {
         a.id +
         '"></div></div><span class="tg"></span></div>',
     ).join('') +
-    '<div class="lane ca" data-a="ca" title="点击暂停 / 恢复 Daemon"><span class="badge">CA</span><div class="lt"><div class="nm">Context Agent</div><div class="st" id="st-ca"></div></div><span class="tg"></span></div>';
+    '<div class="lane unus" data-a="unus" title="点击暂停 / 恢复 Unus"><span class="badge">UN</span><div class="lt"><div class="nm">Unus</div><div class="st" id="st-unus"></div></div><span class="tg"></span></div>';
   document.querySelectorAll('.lane').forEach((el) => {
     el.tabIndex = 0;
     el.setAttribute('role', 'switch');
@@ -398,7 +398,7 @@ function buildLanes() {
     };
     el.onclick = () => {
       const a = el.dataset.a;
-      if (a === 'ca') toggleDaemon();
+      if (a === 'unus') toggleDaemon();
       else toggleAgent(a);
     };
   });
@@ -445,12 +445,12 @@ $('#leftTabs').onclick = (e) => {
   renderLeft();
 };
 function evRow(e, anim) {
-  const who = e.who === 'ca' ? 'CA' : e.who == null ? '你' : AGM[e.who].m;
+  const who = e.who === 'unus' ? 'UN' : e.who == null ? '你' : AGM[e.who].m;
   const interactive = e.doc || e.ref?.startsWith('b:');
   const tag = interactive ? 'button' : 'div';
   return `<${tag} class="ev${anim ? ' new' : ''}" data-r="${esc(e.ref || '')}"${e.doc ? ' data-doc="' + esc(e.doc) + '"' : ''}>
     <span class="t">${clock(e.t)}</span>
-    <span class="who ${e.who === 'ca' ? 'ca' : e.who == null ? 'you' : ''}">${who}</span>
+    <span class="who ${e.who === 'unus' ? 'unus' : e.who == null ? 'you' : ''}">${who}</span>
     <span class="tx">${e.html}</span><span class="chip">${e.chip || ''}</span>
   </${tag}>`;
 }
@@ -564,7 +564,7 @@ const briefLabel = (id) => id?.slice(0, 8) || '—';
 const stateTxt = (s) => `<span class="s-${s === 'invalidated' ? 'inv' : esc(s)}">${esc(s)}</span>`;
 const delta = (r) => `<span class="add">+${r.added}</span> <span class="del">−${r.deleted}</span>`;
 const summary = (body) =>
-  body.replace(/^<context-agent-note[^\n]*\nSynced[^\n]*\n/, '').replace(/\s*<\/context-agent-note>$/, '');
+  body.replace(/^<unus-note[^\n]*\nSynced[^\n]*\n/, '').replace(/\s*<\/unus-note>$/, '');
 const empty = () => ({
   docs: [],
   turns: [],
@@ -616,7 +616,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
   p.dels = briefs.map((b) => {
     const t = sec(b.createdMs);
     // Only attribute a source if the note cites a session in this snapshot.
-    const citation = b.body.match(/\n来源：([^\n]*)\n<\/context-agent-note>$/)?.[1] || '';
+    const citation = b.body.match(/\n来源：([^\n]*)\n<\/unus-note>$/)?.[1] || '';
     const sources = new Set(
       (citation.match(/[a-f0-9]{64}/g) || [])
         .filter((id) => id !== b.sessionId && sessions.has(id))
@@ -652,7 +652,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
   const open = new Map(),
     completed = new Map();
   const spanKey = (e) => JSON.stringify([e.type, e.sessionId, e.turnId, e.atMs, e.id]);
-  const activity = (e, ref, html, chip = '', who = 'ca') =>
+  const activity = (e, ref, html, chip = '', who = 'unus') =>
     p.events.push({ t: sec(e.atMs), ref, html, chip, who, doc: e.path || e.written?.[0] });
   for (const e of events) {
     const t = sec(e.atMs),
@@ -661,7 +661,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
     const label = turn ? '#' + turn.no : briefLabel(e.turnId);
     const key = e.turnId ? 'c:' + turnKey(e) : 'g:' + e.sessionId;
     const ref = spanKey(e);
-    const point = (kind, label, id = ref) => p.spans.push({ kind, label, lane: 'ca', start: t, end: t, id });
+    const point = (kind, label, id = ref) => p.spans.push({ kind, label, lane: 'unus', start: t, end: t, id });
     switch (e.type) {
       case 'turn_event': {
         const phase = { start: '开始', update: '更新', complete: '完成' }[e.phase];
@@ -682,7 +682,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
         open.set(key, {
           id: ref,
           kind: curate ? 'curate' : 'brief',
-          lane: 'ca',
+          lane: 'unus',
           start: t,
           end: null,
           label: text,
@@ -728,7 +728,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
           briefKey(e),
           (e.cold ? '冷启动' : '简报') + ' <code>' + esc(briefLabel(e.id)) + '</code>',
           stateTxt(e.type.slice(6)),
-          target || 'ca',
+          target || 'unus',
         );
         break;
       case 'briefs_invalidated':
@@ -750,7 +750,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
     const id = completed.get(spanKey(e)) || spanKey(e);
     p.spans.push({
       kind: curate ? 'curate' : 'brief',
-      lane: 'ca',
+      lane: 'unus',
       start: sec(e.atMs - e.durationMs),
       end: sec(e.atMs),
       id,
@@ -817,10 +817,10 @@ cv.addEventListener('click', () => {
 });
 
 function refreshLanes() {
-  for (const { id } of [...AG, { id: 'ca' }]) {
+  for (const { id } of [...AG, { id: 'unus' }]) {
     const el = $('#st-' + id),
       lane = el.closest('.lane');
-    const on = id === 'ca' ? status && !status.paused : selected()?.agents.includes(id);
+    const on = id === 'unus' ? status && !status.paused : selected()?.agents.includes(id);
     lane.setAttribute('aria-checked', String(!!on));
     lane.classList.toggle('on', !!on);
     lane.classList.toggle('off', !on);
@@ -828,13 +828,13 @@ function refreshLanes() {
     const n = view.dels.filter((d) => d.target === id && d.state === 'ready').length;
     el.classList.toggle('live', !!live && !!on);
     el.textContent = !on
-      ? id === 'ca'
+      ? id === 'unus'
         ? status
           ? '已暂停'
           : '未连接'
         : '未参与'
       : live
-        ? (id === 'ca' ? live.label : '回合 #' + live.no) + ' · ' + mmss(Math.max(0, NOW - live.start))
+        ? (id === 'unus' ? live.label : '回合 #' + live.no) + ' · ' + mmss(Math.max(0, NOW - live.start))
         : n
           ? '空闲 · ' + n + ' 条待领取'
           : '空闲';
@@ -850,7 +850,7 @@ function renderLeft() {
   if (!selected()) {
     L.innerHTML = status
       ? '<div class="empty">尚未配置项目。只采集你授权的目录和 Agent。<br><button class="primary" id="first">添加首个项目</button></div>'
-      : '<div class="empty">正在连接本地 Daemon…</div>';
+      : '<div class="empty">正在连接本地 Unus…</div>';
     if ($('#first')) $('#first').onclick = openModal;
     return;
   }
@@ -867,7 +867,7 @@ function renderLeft() {
         .map(
           (d, i) =>
             `<button class="br-row br-grid" data-r="${esc(d.id)}">
-        <span class="cell m">${esc(briefLabel(d.bid))}</span><span class="route">${AGM[d.source]?.m || 'CA'} <i>→</i>${AGM[d.target].m}</span>
+        <span class="cell m">${esc(briefLabel(d.bid))}</span><span class="route">${AGM[d.source]?.m || 'UN'} <i>→</i>${AGM[d.target].m}</span>
         <span class="chip">${stateTxt(d.state)}</span><span class="cell m" data-wait="${i}">${waitText(d)}</span>
         <span class="cell">${md(d.summary)}</span></button>`,
         )
@@ -1281,7 +1281,7 @@ async function copyText(text) {
   }
 }
 function showHooks() {
-  if (!status) return toast('Daemon 未连接');
+  if (!status) return toast('Unus 未连接');
   const snippets = [];
   function block(label, config) {
     if (config == null) return '';
@@ -1317,7 +1317,7 @@ function refreshBrief() {
   const d = view.dels.find((b) => b.id === briefId);
   if (!d) return closePanel();
   const stamp = (ms) => new Date(ms).toLocaleString('zh-CN', { hour12: false });
-  const metadata = `<h2>${AGM[d.source]?.name || 'Context Agent'} <span>→</span> ${AGM[d.target].name}</h2>
+  const metadata = `<h2>${AGM[d.source]?.name || 'Unus'} <span>→</span> ${AGM[d.target].name}</h2>
     <dl><dt>简报 ID</dt><dd title="${esc(d.bid)}">${esc(briefLabel(d.bid))}</dd>
     <dt>状态</dt><dd>${stateTxt(d.state)}</dd>
     <dt>生成时间</dt><dd>${stamp(d.createdMs)}</dd>
@@ -1374,7 +1374,7 @@ function appendPath(value) {
 }
 function openSettings() {
   const p = selected();
-  if (!status) return toast('Daemon 未连接');
+  if (!status) return toast('Unus 未连接');
   if (!p) return openModal();
   if (!panel.inert && panel.dataset.mode === 'settings') return;
   showPanel(
@@ -1470,7 +1470,7 @@ $('#daemonBtn').onclick = toggleDaemon;
 
 // Network and rendering
 async function api(path, method = 'GET', body) {
-  if (!connection) throw Error('Daemon 未连接');
+  if (!connection) throw Error('Unus 未连接');
   const res = await fetch(connection.url + '/api/' + path, {
     method,
     headers: {
@@ -1485,7 +1485,7 @@ async function api(path, method = 'GET', body) {
     throw Object.assign(Error('保存冲突，磁盘上的文档已变更。请复制草稿后取消并重新编辑'), { status: 409 });
   if (!res.ok)
     throw Error(
-      res.status === 400 ? '请求无效，请检查名称、绝对路径或文档内容' : 'Daemon HTTP ' + res.status,
+      res.status === 400 ? '请求无效，请检查名称、绝对路径或文档内容' : 'Unus HTTP ' + res.status,
     );
   return res.json();
 }
@@ -1494,10 +1494,10 @@ function updateStatus(next) {
   if (!next?.paused && status?.paused) pauses.at(-1)[1] = NOW;
   status = next;
   $('#daemonBtn').classList.toggle('off', !status || status.paused);
-  $('#daemonTxt').textContent = !status ? '正在重连…' : status.paused ? 'Daemon 已暂停' : 'Daemon 运行中';
+  $('#daemonTxt').textContent = !status ? '正在重连…' : status.paused ? 'Unus 已暂停' : 'Unus 运行中';
   $('#model').textContent = status?.model || status?.provider || (status ? '仅采集' : '');
   $('#daemonBtn').disabled = $('#hookBtn').disabled = !status;
-  $('#daemonBtn').title = [status?.paused ? '恢复 Daemon' : '暂停 Daemon', status?.model].filter(Boolean).join('\n');
+  $('#daemonBtn').title = [status?.paused ? '恢复 Unus' : '暂停 Unus', status?.model].filter(Boolean).join('\n');
   refreshLanes();
 }
 // Serialize user navigation and SSE refreshes. A burst from the old project
@@ -1600,8 +1600,8 @@ function receive(message) {
     if (e.type === 'daemon_state' && status) updateStatus({ ...status, paused: e.paused });
     globals.unshift({
       t: sec(e.atMs),
-      who: 'ca',
-      html: e.type === 'config_updated' ? '项目配置已更新' : e.paused ? 'Daemon 已暂停' : 'Daemon 已恢复',
+      who: 'unus',
+      html: e.type === 'config_updated' ? '项目配置已更新' : e.paused ? 'Unus 已暂停' : 'Unus 已恢复',
     });
     globals.length = Math.min(40, globals.length);
     schedule(true);

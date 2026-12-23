@@ -12,7 +12,7 @@ import { lineDiff } from '../dist/agent/runner.js';
 import { hooksConfig } from '../dist/hooks.js';
 
 async function fixture(t, disabled = false) {
-  const root = mkdtempSync(join(tmpdir(), 'ca-ui-'));
+  const root = mkdtempSync(join(tmpdir(), 'unus-ui-'));
   const dir = join(root, 'data'), cwd = join(root, 'repo'), host = join(root, 'claude');
   const transcripts = join(host, 'projects');
   mkdirSync(transcripts, { recursive: true });

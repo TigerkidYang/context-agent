@@ -49,7 +49,7 @@ export async function replay(options: {
   if (!/^[a-f0-9]{64}$/.test(project) || !Number.isSafeInteger(maxTurns) || maxTurns < 1)
     throw Error('usage');
   const source = safeDir(options.dataDir ?? defaultDir);
-  const out = safeDir(options.out ?? join(tmpdir(), 'context-replay-' + randomUUID()));
+  const out = safeDir(options.out ?? join(tmpdir(), 'unus-replay-' + randomUUID()));
   if (
     isAncestor(source.toLowerCase(), out.toLowerCase()) ||
     isAncestor(out.toLowerCase(), source.toLowerCase()) ||
@@ -168,7 +168,7 @@ export async function replay(options: {
       stats = runner.stats;
     const elapsedMs = Math.round(performance.now() - started);
     const report = [
-      '# Context Agent 离线回放',
+      '# Unus 离线回放',
       '项目 ' + project,
       `会话数 ${sessions.size} · 回合数 ${turns} · 注入 ${sent} · 沉默 ${silent} · 沉默率 ${(turns ? (100 * silent) / turns : 0).toFixed(1)}%`,
       `模型调用 ${stats.calls} · 工具调用 ${stats.toolCalls} · 失败 ${stats.failures} · 输入 Token ${stats.inputTokens} · 输出 Token ${stats.outputTokens}（其中 ${stats.estimated} 次按字节估算）`,

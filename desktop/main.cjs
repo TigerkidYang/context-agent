@@ -16,7 +16,7 @@ const { join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { setTimeout: delay } = require('node:timers/promises');
 
-const dataDir = resolve(process.env.CA_DATA_DIR || join(homedir(), '.context-agent'));
+const dataDir = resolve(process.env.UNUS_DATA_DIR || join(homedir(), '.unus'));
 const page = join(__dirname, 'renderer', 'index.html');
 const daemon = join(app.isPackaged ? process.resourcesPath : resolve(__dirname, '..'), 'dist', 'cli.js');
 let win,
@@ -31,7 +31,7 @@ async function request({ url, token }, path, method = 'GET') {
     redirect: 'error',
     signal: AbortSignal.timeout(3000),
   });
-  if (!res.ok) throw Error('Daemon HTTP ' + res.status);
+  if (!res.ok) throw Error('Unus HTTP ' + res.status);
   return res.json();
 }
 
@@ -76,10 +76,10 @@ async function start() {
     const ready = await discover();
     if (ready) return ready;
     if (failure) throw failure;
-    if (exited != null) throw Error('Daemon 已退出 (' + exited + ')\n' + stderr.trim());
+    if (exited != null) throw Error('Unus 已退出 (' + exited + ')\n' + stderr.trim());
   } while (Date.now() < deadline);
   if (stderr.trim()) throw Error(stderr.trim());
-  throw Error('无法连接 Daemon。请检查 dist/cli.js 和数据目录，并确认未启用 --no-ui。');
+  throw Error('无法连接 Unus。请检查 dist/cli.js 和数据目录，并确认未启用 --no-ui。');
 }
 
 function connect() {
@@ -98,7 +98,7 @@ function show() {
 
 function installBridge() {
   const handle = (name, fn) =>
-    ipcMain.handle('desktop:' + name, (event, ...args) => {
+    ipcMain.handle('unus:' + name, (event, ...args) => {
       if (
         event.sender !== win.webContents ||
         event.senderFrame !== win.webContents.mainFrame ||
@@ -143,14 +143,14 @@ async function trayMenu() {
     Menu.buildFromTemplate([
       { label: '显示主窗口', click: show },
       {
-        label: paused ? '恢复 Daemon' : '暂停 Daemon',
+        label: paused ? '恢复 Unus' : '暂停 Unus',
         enabled: !!current,
         click: async () => {
           try {
             await request(current.connection, paused ? 'daemon/resume' : 'daemon/pause', 'POST');
           } catch {
             show();
-            dialog.showErrorBox('Context Agent', 'Daemon 连接已断开，请重试。');
+            dialog.showErrorBox('Unus', 'Unus 连接已断开，请重试。');
           }
         },
       },
@@ -190,7 +190,7 @@ function createWindow() {
   installBridge();
   tray = new Tray(trayIcon());
   nativeTheme.on('updated', () => tray.setImage(trayIcon()));
-  tray.setToolTip('Context Agent');
+  tray.setToolTip('Unus');
   tray.on('click', process.platform === 'darwin' ? trayMenu : show);
   tray.on('right-click', trayMenu);
   win.loadFile(page);

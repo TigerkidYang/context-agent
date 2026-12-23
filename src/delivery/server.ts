@@ -108,7 +108,7 @@ export async function serve(store: Store, access: () => Access, stop: () => void
       return {
         ok: true, pid: process.pid, mode, configuredProjects, ready, claimed,
         projects: policy.projects.size,
-        hint: configuredProjects ? undefined : 'Run context-agent project add <dir>',
+        hint: configuredProjects ? undefined : 'Run unus project add <dir>',
       };
     }
     if (req.op === 'stop') {

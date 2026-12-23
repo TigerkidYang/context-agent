@@ -7,9 +7,9 @@ const limit = 256 * 1024;
 export type Packet = Record<string, unknown>;
 
 export function endpoint(dir: string) {
-  if (process.platform !== 'win32') return join(dir, 'run', 'daemon.sock');
+  if (process.platform !== 'win32') return join(dir, 'run', 'unus.sock');
   const key = createHash('sha256').update(realpathSync.native(dir).toLowerCase()).digest('hex');
-  return '\\\\.\\pipe\\context-agent-' + key;
+  return '\\\\.\\pipe\\unus-' + key;
 }
 
 export function receive(socket: Socket, handle: (message: Packet) => void) {

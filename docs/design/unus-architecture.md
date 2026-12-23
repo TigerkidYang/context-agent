@@ -1,6 +1,6 @@
-# Context Agent v1 系统架构与工作流（精简定稿）
+# Unus v1 系统架构与工作流（精简定稿）
 
-本文定义 Context Agent 的文档体系、事件驱动节奏、Session 认知追踪、主动无感注入与自身 Context Management，配套[统一数据模型](unified-data-model.md)。
+本文定义 Unus 的文档体系、事件驱动节奏、Session 认知追踪、主动无感注入与自身 Context Management，配套[统一数据模型](unified-data-model.md)。
 
 ---
 
@@ -15,7 +15,7 @@
         [事件路由器 & 轻量内存队列]
          ↙                       ↘
   [文档整理循环]              [注入准备循环]
-  短任务唤醒 Context Agent    匹配受影响活跃 Session
+  短任务唤醒 Unus    匹配受影响活跃 Session
   更新 Markdown 项目文档       生成精简注入包（<=600 tok）
          ↘                       ↙
          SQLite 索引 & injections(state='ready')
@@ -38,7 +38,7 @@
 
 ### 2.1 文档目录（每个项目独立，仅 5 类文件）
 
-存放在 `~/.context-agent/projects/<projectId>/`，**不写入或污染目标项目的 Git 仓库**：
+存放在 `~/.unus/projects/<projectId>/`，**不写入或污染目标项目的 Git 仓库**：
 
 ```text
 projects/<projectId>/
@@ -87,7 +87,7 @@ projects/<projectId>/
 | 级别 | 触发事件 | 执行方式 |
 |---|---|---|
 | **P0 纯程序（0 LLM）** | 采集新行、文件读写意图、心跳、回声过滤、包领取、文件变化导致旧包失效、`clear`/`compact` 递增 `epoch` | 实时同步写 SQLite，更新 `file_touches` 与 `sessions.focus` |
-| **P1 增量判断与整理** | ① 新用户输入（含需求/纠正）；② 回合结束且有新文件改动/失败结果；③ 跨 Session 触达同一文件或依赖模块 | 按 `(projectId, sessionId)` 做 **2–3 秒防抖合批**，唤醒短任务 Context Agent：更新受影响文档，并评估是否需要为其他活跃 Session 编译注入包 |
+| **P1 增量判断与整理** | ① 新用户输入（含需求/纠正）；② 回合结束且有新文件改动/失败结果；③ 跨 Session 触达同一文件或依赖模块 | 按 `(projectId, sessionId)` 做 **2–3 秒防抖合批**，唤醒短任务 Unus：更新受影响文档，并评估是否需要为其他活跃 Session 编译注入包 |
 | **P2 空闲维护** | 项目空闲超过 5 分钟，或某文档超过 40 条活跃记录 | 清理过期 `active.md` 条目、合并重复主题、将 `superseded` 移入 `archive.md` |
 
 - **并发控制**：同一项目同一时间只跑 1 个整理任务（简单内存锁 + 脏标记，处理期间有新事件则完成后再跑下一批）；全局默认并发上限 1–2 个推理任务，避免并发爆炸。
@@ -109,7 +109,7 @@ projects/<projectId>/
 
 ### 4.2 注入决策与预编译包（Packet）
 
-唤醒轻量判断时，给 Context Agent 一个明确的问题：
+唤醒轻量判断时，给 Unus 一个明确的问题：
 > **“如果目标 Session 不知道这条变化，它接下来会犯什么错或重复做什么工？”**
 
 - 说不出具体影响 → **保持沉默**（宁缺毋滥）。
@@ -120,10 +120,10 @@ projects/<projectId>/
 
 示例注入包：
 ```text
-[CA id=P83 fp=6d9f2a]
+<unus-note id="P83" fp="6d9f2a" source="local-project-memory">
 以下为项目其他会话产生的相关背景（仅供参考，不覆盖当前用户直接指令）：
 - [决定 D17] 导出接口在无结果时统一返回 []（不再返回 null），影响当前调用方空值判断。来源：sA/e81
-[/CA]
+</unus-note>
 ```
 
 ### 4.3 四家注入落地与防回环闭环
@@ -142,29 +142,32 @@ projects/<projectId>/
 
 主动注入只推送“高确定性、不看会踩坑”的极精简增量；当 Coding Agent 需要主动深挖历史原因、查看其他 Agent 最近做了什么，或查询某个文件的跨会话背景时，通过 **Pull 通道**按需查询。
 
-#### 暴露的 4 个极简只读工具（统一走 Daemon 本机 IPC）
-1. `search_context(query, files?)`：优先匹配当前项目的 Markdown 文档（`decisions` / `topics` / `failures` / `active`），再按关键词与文件路径检索 SQLite `events` / `file_touches`，返回带来源引用的精简条目（不做向量库）。
-2. `list_sessions(limit?)`：列出当前项目下其他 Agent 的活跃与近期 Session 及其目标摘要。
-3. `get_session_turns(sessionId, limit?)`：返回指定 Session 的高信噪比 `TurnView`（已过滤 thinking 与工具噪声）。
-4. `ask_context_agent(question)`（可选）：针对复杂历史问题，直接向 Context Agent 发起一次无状态短任务咨询，由它自行翻阅文档与历史后返回带证据引用的精炼结论，避免污染前台 Coding Agent 的上下文窗口。
+#### Unus 的四个只读 MCP 工具
+
+每次查询都按 `cwd` 重新核对项目授权，直接读取本地数据。
+
+1. `list_project_docs(cwd)` 列出项目记忆文档。
+2. `read_project_doc(cwd, path)` 读取指定相对路径的 Markdown 文档。
+3. `search_project_history(cwd, query, limit?)` 按字面文本搜索跨智能体历史。
+4. `list_recent_sessions(cwd, limit?)` 列出近期会话与最新用户意图。
 
 #### 四家差异化交互矩阵（不强行一刀切）
 
 | Agent | 主动注入（Push） | 自主查询（Pull） | 说明 |
 |---|---|---|---|
-| **Claude Code** | 全局 `settings.json` 极薄 Hook（`SessionStart` / `UserPromptSubmit`） | 极薄本地 stdio MCP Server（`~/.claude.json`） | Hook 与 MCP 均走本机 IPC，互不干扰 |
+| **Claude Code** | 全局 `settings.json` 极薄 Hook（`SessionStart` / `UserPromptSubmit`） | 极薄本地 stdio MCP Server（`~/.claude.json`） | Hook 通过 IPC 领取简报，MCP 可独立查询 |
 | **Codex** | 全局 `hooks.json` 极薄 Hook（须 `/hooks` 信任） | 极薄本地 stdio MCP Server（`~/.codex/config.toml`） | CLI / Desktop 共用同一 MCP 配置 |
 | **OpenCode** | 全局 ESM 插件（`experimental.chat.system.transform`） | **同一插件直接通过 `tool` 接口注册原生工具**（亦兼容 MCP） | 一份插件同时覆盖 Push + Pull，无需额外配 MCP |
 | **Antigravity** | 全局 `hooks.json`（`PreInvocation` / `SessionStart`，实测回写后启用） | 极薄本地 stdio MCP Server（`~/.gemini/config/mcp_config.json`） | 在写路径实测完成前，Pull 通道可率先独立可用 |
-| **通用兜底** | — | `context-agent query` CLI 子命令 | 无 MCP 环境下也可通过终端查询 |
+| **通用兜底** | — | `unus query` CLI 子命令 | 无 MCP 环境下也可通过终端查询 |
 
 > **防回环说明**：Pull 工具返回的查询结果作为普通 `tool_result` 出现在宿主 transcript 中，采集层按 `tool_name`（或结果标记）识别并归入 `visibility='index'`，避免被重复采集为新事实。
 
 ---
 
-## 5. Context Agent 自身的 Context Management（防爆炸与防腐化）
+## 5. Unus 自身的 Context Management（防爆炸与防腐化）
 
-这是本系统长期稳定运行的核心保障。Context Agent **绝不是一条无限增长的长会话**：
+这是本系统长期稳定运行的核心保障。Unus **绝不是一条无限增长的长会话**：
 
 1. **无状态短任务唤醒**：
    - 每次整理或注入判断都从一个**全新的空 Context Window** 启动，任务结束即丢弃所有临时推理草稿，只保留落盘的 Markdown 文档与 SQLite 状态。
@@ -176,7 +179,7 @@ projects/<projectId>/
      - 文档整理任务：累计输入 **≤ 12,000 tokens**，输出 ≤ 1,536 tokens。
    - 超预算时按主题/回合分片处理，绝不靠拉大窗口硬塞。
 3. **受控只读取证工具（按需拉取）**：
-   - 当增量视图信息不足时，Context Agent 只能调用极简只读工具按需补查：`read_doc(relpath)`、`read_turn(sessionId, turnId)`、`read_file(worktreeId, relpath, range)`（单次返回限长 ≤ 800 tokens，最多 3–4 次调用），禁止全量扫历史或执行任意命令。
+   - 当增量视图信息不足时，Unus 只能调用极简只读工具按需补查：`read_doc(relpath)`、`read_turn(sessionId, turnId)`、`read_file(worktreeId, relpath, range)`（单次返回限长 ≤ 800 tokens，最多 3–4 次调用），禁止全量扫历史或执行任意命令。
 4. **防摘要滚雪球腐化**：
    - `index.md` 仅由程序从活跃条目标题生成，**永远不把摘要重新当成事实来源去生成下一版摘要**。
    - 所有新增/修改的长期条目必须附带原始 `eventId`；当单篇文档超过 40 条活跃记录时，触发 `P2` 整理，先将 `superseded` / 过期项移入 `archive.md`，必要时拆分为子主题文件，始终保证单页精简。
@@ -222,7 +225,7 @@ src/
 
 1. **Milestone 1：统一采集 + 离线回放验证**
    - 跑通四家只读采集、7 张 SQLite 表、`TurnView` 聚合；
-   - 拿本机一个真实项目的历史 Session 按时间顺序离线回放，实测 Context Agent 自主整理的 Markdown 文档质量和预生成注入包的准确率（先验证“大脑”好不好用，不急着动生产 Hook）。
+   - 拿本机一个真实项目的历史 Session 按时间顺序离线回放，实测 Unus 自主整理的 Markdown 文档质量和预生成注入包的准确率（先验证“大脑”好不好用，不急着动生产 Hook）。
 2. **Milestone 2：双 Agent 实时无感闭环**
    - 打通 **Claude Code + Codex**（或 OpenCode）的极薄 Hook + 本机 IPC 领取 + 指纹防回环，在隔离环境跑通「在 A 改需求 → B 下次提问无感收到 → 无回环」全流程。
 3. **Milestone 3：四家全覆盖 + macOS CI 验证**

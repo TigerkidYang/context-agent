@@ -1,28 +1,28 @@
-<h1 align="center">Context Agent</h1>
+<h1 align="center">Unus</h1>
 
 <p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a></p>
 
 <p align="center">
-  <a href="https://github.com/TigerkidYang/context-agent/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/context-agent/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
-  <a href="https://github.com/TigerkidYang/context-agent/actions/workflows/desktop-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/context-agent/desktop-release.yml?label=Desktop%20Release" alt="Desktop Release"></a>
+  <a href="https://github.com/TigerkidYang/unus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/unus/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
+  <a href="https://github.com/TigerkidYang/unus/actions/workflows/desktop-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/unus/desktop-release.yml?label=Desktop%20Release" alt="Desktop Release"></a>
   <img src="https://img.shields.io/badge/Node.js-22%2B-43853D" alt="Node.js 22+">
   <a href="package.json"><img src="https://img.shields.io/badge/Zero%20Core%20Dependencies-2563EB" alt="Zero Core Dependencies"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B" alt="License MIT"></a>
 </p>
 
-**Share project decisions across coding agents.** Context Agent reads local sessions, keeps project memory in Markdown, and delivers relevant changes when another agent starts work or asks for context.
+**The collective unconscious for your coding agents.** Unus reads local sessions, keeps project memory in Markdown, and delivers relevant changes when another agent starts work or asks for context.
 
 ![Claude Code changes the empty export response to an empty array. Codex receives the updated contract.](assets/hero-sync.webp)
 
 ## Desktop App
 
-Follow four agents and Context Agent on a five-lane trace. Inspect a brief, review activity, or edit project documents alongside the timeline. This live workspace uses synthetic data.
+Follow four agents and Unus on a five-lane trace. Inspect a brief, review activity, or edit project documents alongside the timeline. This live workspace uses synthetic data.
 
 ![Desktop workspace with two projects, a pending Codex brief and the Ledger Service document tree](assets/desktop-preview.png)
 
 ## Agent support
 
-Run each setup command with the `context-agent` CLI.
+Run each setup command with the `unus` CLI.
 
 | Agent | Session ingest | Real-time push (hook/plugin) | On-demand pull (MCP/tools) | Setup commands |
 | --- | --- | --- | --- | --- |
@@ -40,19 +40,21 @@ Use **Node.js 22.22.0 or later** and npm. From the repository root, build the CL
 ```sh
 npm ci && npm run build
 npm link
-context-agent project add /workspace/ledger-service --agents claude,codex,antigravity,opencode
-context-agent project list
+unus project add /workspace/ledger-service --agents claude,codex,antigravity,opencode
+unus project list
 ```
 
-`npm link` exposes the local build on your PATH. To skip linking, use `node dist/cli.js` in place of `context-agent`. New projects default to all four agents. Narrow the list with `--agents claude,codex`.
+`npm link` exposes the local build on your PATH. To skip linking, use `node dist/cli.js` in place of `unus`. New projects default to all four agents. Narrow the list with `--agents claude,codex`.
 
 ### Start the daemon or Desktop App
 
 ```sh
-context-agent daemon
+unus daemon
 ```
 
-The foreground daemon (`context-agent start` also works) collects sessions by default. For automatic document updates and briefs, configure a [model provider](docs/research/model-providers.md) and start with a provider flag, for example `context-agent daemon --provider openai-responses` with `OPENAI_API_KEY` set. Check the mode with `context-agent status` in another terminal.
+The foreground daemon (`unus start` also works) collects sessions by default. For automatic document updates and briefs, configure a [model provider](docs/research/model-providers.md) and start with a provider flag, for example `unus daemon --provider openai-responses` with `OPENAI_API_KEY` set. Check the mode with `unus status` in another terminal.
+
+Set `UNUS_DATA_DIR` to override `~/.unus` and `UNUS_UI_PORT` to choose the local UI port. The CLI also reads `UNUS_LLM_PROVIDER`, `UNUS_LLM_MODEL` and `UNUS_LLM_BASE_URL`. Explicit flags take precedence. Use `UNUS_API_KEY` for a custom gateway and `UNUS_OPENAI_REASONING_EFFORT` to override reasoning effort.
 
 Desktop connects to the running daemon or starts one locally. From the repository root, run
 
@@ -63,13 +65,13 @@ cd desktop && npm ci && npm start
 ### Connect a host
 
 ```sh
-context-agent hooks-config --agent codex
-context-agent mcp-config --agent codex
+unus hooks-config --agent codex
+unus mcp-config --agent codex
 ```
 
 Merge the printed snippets into the host configuration or copy them from the Desktop Hook / MCP drawer. Codex MCP uses TOML. All other snippets use JSON. Approve trusted hooks in Codex.
 
-**Push** needs a running daemon. **Pull** works against stored data even when the daemon stops. MCP lists and reads documents, searches history and lists recent sessions. OpenCode also exposes the first three operations as native tools.
+**Push** needs a running daemon. **Pull** works against stored data even when the daemon stops. MCP lists and reads documents, searches history and lists recent sessions. OpenCode exposes the first three operations as `unus_list_docs`, `unus_read_doc` and `unus_search_history`.
 
 ### Build desktop releases
 
@@ -90,7 +92,7 @@ Readers normalize local events into SQLite. A configured model reviews completed
 
 ## Security & privacy guarantees
 
-- **100% local-first by default.** Collection and storage run locally under `~/.context-agent/`. A remote provider receives selected context when enabled. Connected agents may send retrieved text to their own providers.
+- **100% local-first by default.** Collection and storage run locally under `~/.unus/`. A remote provider receives selected context when enabled. Connected agents may send retrieved text to their own providers.
 - **Opt-in scope.** The daemon uses project paths and agent allowlists. Pull tools recheck access on every request. Standalone `ingest` can import unregistered history.
 - **Local control plane.** HTTP and live events bind to `127.0.0.1` and require a token.
 - **Automatic secret redaction** masks recognized patterns. Treat transcripts, state files and configuration snippets as private.

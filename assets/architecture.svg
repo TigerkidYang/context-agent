@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400" role="img" aria-labelledby="title desc">
-  <title id="title">Context Agent architecture</title>
+  <title id="title">Unus architecture</title>
   <desc id="desc">Four read-only adapters feed local storage and a bounded runner. Hooks and tools deliver context with fingerprint protection.</desc>
   <defs>
     <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
@@ -64,7 +64,7 @@
   <text x="327" y="209" fill="#22D3EE" font-size="13">Markdown docs</text>
   <text x="327" y="229" fill="#A1B1C6" font-size="12.5" class="mono">index.md · decisions.md · topics/</text>
   <text x="327" y="246" fill="#A1B1C6" font-size="12.5" class="mono">failures.md · active.md</text>
-  <text x="358" y="304" fill="#F59E0B" font-size="17" class="bold">Context Agent</text>
+  <text x="358" y="304" fill="#F59E0B" font-size="17" class="bold">Unus</text>
   <text x="327" y="327" fill="#EDF3FA" font-size="14">Stateless short-task runner</text>
   <text x="327" y="348" fill="#A1B1C6" font-size="13">Hard input limits per task</text>
   <text x="327" y="366" fill="#F59E0B" font-size="13" class="mono">≤4K routing · ≤12K curation</text>
@@ -77,11 +77,11 @@
   <text x="658" y="128" fill="#A1B1C6" font-size="14">Claude / Codex / Antigravity</text>
   <text x="658" y="148" fill="#A1B1C6" font-size="13.5">OpenCode Plugin · system.transform</text>
   <text x="685" y="203" fill="#EDF3FA" font-size="17" class="bold">Pull (On-Demand)</text>
-  <text x="658" y="225" fill="#A1B1C6" font-size="14">Thin Local stdio MCP Server</text>
-  <text x="658" y="244" fill="#A1B1C6" font-size="14">OpenCode Native Tool</text>
-  <text x="658" y="262" fill="#22D3EE" font-size="12.5" class="mono">search_context</text>
-  <text x="658" y="278" fill="#22D3EE" font-size="12.5" class="mono">get_session_turns</text>
-  <text x="658" y="294" fill="#22D3EE" font-size="12.5" class="mono">ask_context_agent</text>
+  <text x="658" y="225" fill="#A1B1C6" font-size="14">Unus · local stdio MCP server</text>
+  <text x="658" y="246" fill="#22D3EE" font-size="12.5" class="mono">list_project_docs</text>
+  <text x="658" y="262" fill="#22D3EE" font-size="12.5" class="mono">read_project_doc</text>
+  <text x="658" y="278" fill="#22D3EE" font-size="12.5" class="mono">search_project_history</text>
+  <text x="658" y="294" fill="#22D3EE" font-size="12.5" class="mono">list_recent_sessions</text>
   <text x="658" y="341" fill="#22D3EE" font-size="16" class="bold">Anti-Loop Gate</text>
-  <text x="658" y="363" fill="#A1B1C6" font-size="14">Fingerprint + platform markers</text>
+  <text x="658" y="363" fill="#A1B1C6" font-size="14">&lt;unus-note&gt; + fingerprint</text>
 </svg>

@@ -1,10 +1,14 @@
 {
-  "name": "context-agent",
+  "name": "unus",
   "version": "0.1.0",
+  "description": "The collective unconscious for your coding agents.",
+  "repository": { "type": "git", "url": "git+https://github.com/TigerkidYang/unus.git" },
+  "homepage": "https://github.com/TigerkidYang/unus#readme",
+  "bugs": { "url": "https://github.com/TigerkidYang/unus/issues" },
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.22.0" },
-  "bin": { "context-agent": "./dist/cli.js" },
+  "bin": { "unus": "./dist/cli.js" },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",

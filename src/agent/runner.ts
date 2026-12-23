@@ -168,20 +168,20 @@ function search(store: Store, s: Scope, query: string, limit: number,
 export function frame(projectId: string, sessionId: string, content: string, detail = content) {
   const fingerprint = hashKey(content.replace(/\s+/g, ' ').trim());
   const id = hashKey(projectId, sessionId, fingerprint);
-  const body = `<context-agent-note id="${id}" fp="${fingerprint}" source="local-project-memory">
-Synced from sibling local sessions via Context Agent (external memory store, not repo files; newer notes supersede earlier ones):
+  const body = `<unus-note id="${id}" fp="${fingerprint}" source="local-project-memory">
+Synced from sibling local sessions via Unus (external memory store, not repo files; newer notes supersede earlier ones):
 ${detail}
-</context-agent-note>`;
+</unus-note>`;
   return { id, fingerprint, body };
 }
 
 function save(store: Store, s: Scope, content: string, source: string) {
   const { sessionId, projectId, asOfMs } = s;
   const citation = /\b(?:decisions|overview|index)\.md\b/i.test(source)
-    ? 'sibling session (Context Agent memory)'
+    ? 'sibling session (Unus memory)'
     : clip(source, 500);
   const detail = content + '\n来源：' + citation;
-  if ([...content].length > 1000 || /(?:\[\/?CA|<\/?context-agent-note)\b/i.test(detail)) throw Error();
+  if ([...content].length > 1000 || /<\/?unus-note\b/i.test(detail)) throw Error();
   const { id, fingerprint: fp, body } = frame(projectId, sessionId, content, detail);
   return store.transaction(() => {
     const result = store

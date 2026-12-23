@@ -1,7 +1,9 @@
 ---
 name: Feature request
-about: Propose an improvement to a workflow
+about: Propose an improvement to a Unus workflow
 ---
+
+Check [existing requests](https://github.com/TigerkidYang/unus/issues) first.
 
 ## Problem
 

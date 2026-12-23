@@ -1,4 +1,4 @@
-# Contributing
+# Contributing to [Unus](https://github.com/TigerkidYang/unus)
 
 Use Node.js 22.22.0 or newer, npm and Git. Create a focused branch from `main`. Run commands from the repository root.
 
@@ -20,7 +20,7 @@ npm --prefix desktop run smoke
 npm --prefix desktop start
 ```
 
-The smoke test drives the renderer against a real daemon. Set `CA_TEST_ELECTRON=1` to use Electron as the daemon runtime. Check paths with spaces on Windows and macOS. Use PowerShell 7+ for `&&` on Windows. Build installers on their target OS.
+The smoke test drives the renderer against a real daemon. Set `UNUS_TEST_ELECTRON=1` to use Electron as the daemon runtime. Check paths with spaces on Windows and macOS. Use PowerShell 7+ for `&&` on Windows. Build installers on their target OS.
 
 ## Pull requests
 

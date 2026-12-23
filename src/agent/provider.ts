@@ -193,7 +193,7 @@ export function createProvider(
               ? anthropic
                 ? 'ANTHROPIC_API_KEY'
                 : 'OPENAI_API_KEY'
-              : 'CONTEXT_AGENT_API_KEY')
+              : 'UNUS_API_KEY')
         ];
   if (backend !== 'mock' && !local && !key) throw Error('Missing provider credential');
   if (anthropic) headers['anthropic-version'] = '2023-06-01';
@@ -231,7 +231,7 @@ export function createProvider(
               input: history,
               store: false,
               reasoning: /^(?:gpt-5|o[134])/i.test(model)
-                ? { effort: process.env.CA_OPENAI_REASONING_EFFORT?.trim() || 'low' }
+                ? { effort: process.env.UNUS_OPENAI_REASONING_EFFORT?.trim() || 'low' }
                 : undefined,
               include: ['reasoning.encrypted_content'],
               max_output_tokens: maxOutputTokens,

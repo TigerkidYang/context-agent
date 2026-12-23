@@ -27,13 +27,13 @@ jobs:
       - name: Smoke test with Electron as the daemon runtime
         run: npm --prefix desktop run smoke
         env:
-          CA_TEST_ELECTRON: '1'
+          UNUS_TEST_ELECTRON: '1'
       - run: npm --prefix desktop run package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
-          name: context-agent-${{ matrix.os }}
+          name: unus-${{ matrix.os }}
           if-no-files-found: error
           path: |
             desktop/dist/*.exe

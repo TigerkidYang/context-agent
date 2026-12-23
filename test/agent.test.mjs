@@ -16,7 +16,7 @@ import { replay } from '../dist/replay/offline.js';
 import { symlinkSync, linkSync, mkdirSync } from 'node:fs';
 const project = 'a'.repeat(64);
 function fixture(t, extraSessions = []) {
-  const dir = mkdtempSync(join(tmpdir(), 'ca-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'unus-test-'));
   const s = new Store(join(dir, 'source'));
   t.after(() => {
     s.close();
@@ -243,7 +243,7 @@ test('cold cache selects complete facts and fingerprints even unselected edits',
     ].join('\n'));
     const body = cold(project);
     const frame = readFileSync(cache, 'utf8');
-    const [, fp, detail] = frame.match(/^<context-agent-note id="[a-f0-9]{64}" fp="([a-f0-9]{64})" source="local-project-memory">\nSynced from sibling local sessions via Context Agent \(external memory store, not repo files; newer notes supersede earlier ones\):\n([\s\S]+)\n<\/context-agent-note>$/);
+    const [, fp, detail] = frame.match(/^<unus-note id="[a-f0-9]{64}" fp="([a-f0-9]{64})" source="local-project-memory">\nSynced from sibling local sessions via Unus \(external memory store, not repo files; newer notes supersede earlier ones\):\n([\s\S]+)\n<\/unus-note>$/);
     assert.equal(detail, body);
     assert.ok(body.length <= 700);
     assert.doesNotMatch(body, /[a-f0-9]{64}|source|\.md|#/);
@@ -253,7 +253,7 @@ test('cold cache selects complete facts and fingerprints even unselected edits',
         (line.startsWith(filler) && / Section \d+\.$/.test(line)), line);
     return fp;
   }
-  for (const tag of ['<context-agent-note id="a" fp="unknown">', '[CA id=a fp=unknown]'])
+  for (const tag of ['<unus-note id="a" fp="unknown">', '<unus-note id="a" fp="unknown" source="local-project-memory">'])
     assert.equal(s.echo('B', tag, ''), true);
   const hash = '`' + 'a'.repeat(64) + '`';
   const source = 'session ' + hash + ', event ' + hash;
@@ -349,7 +349,7 @@ test('brief permissions, length, target binding, idempotence and frame', async (
   assert.equal(row.state, 'ready');
   assert.equal(
     row.body,
-    `<context-agent-note id="${sent.id}" fp="${row.fingerprint}" source="local-project-memory">\nSynced from sibling local sessions via Context Agent (external memory store, not repo files; newer notes supersede earlier ones):\n统一使用服务端校验\n来源：sibling session (Context Agent memory)\n</context-agent-note>`,
+    `<unus-note id="${sent.id}" fp="${row.fingerprint}" source="local-project-memory">\nSynced from sibling local sessions via Unus (external memory store, not repo files; newer notes supersede earlier ones):\n统一使用服务端校验\n来源：sibling session (Unus memory)\n</unus-note>`,
   );
   assert.equal((await briefSession(s, runner, scope(s))).action, 'silent');
   assert.ok(JSON.parse(requests[2].messages[0].content).received.length);
@@ -435,7 +435,7 @@ test('replay orders interleaved turns, excludes future replies and claims only c
   assert.match(report, /80.0%/);
   assert.match(
     report,
-    /4 · send[\s\S]+search_history → read_session → save_brief[\s\S]+验证身份时需第二项凭据[\s\S]+来源：sibling session \(Context Agent memory\)/,
+    /4 · send[\s\S]+search_history → read_session → save_brief[\s\S]+验证身份时需第二项凭据[\s\S]+来源：sibling session \(Unus memory\)/,
   );
   assert.match(report, /OVERVIEW.md/);
   assert.match(report, /工具调用 5/);

@@ -16,17 +16,20 @@ import type { Agent } from './model/types.js';
 import { createProvider, loadEnv, type Backend } from './agent/provider.js';
 import { replay } from './replay/offline.js';
 
+const usage = 'unus project add DIR [--path DIR] [--agents LIST] [--name NAME] | list | remove NAME_OR_PATH [--data-dir DIR]\nunus daemon|start|stop|status|hooks-config|mcp-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N] [--ui-port N] [--no-ui]\nunus query --cwd DIR (--search TEXT | --doc PATH) [--data-dir DIR]\nunus doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\nunus replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]';
+
 async function main() {
   const { positionals, values: v } = parseArgs({
     allowPositionals: true,
     options: {
+      help: { type: 'boolean', short: 'h' },
       'data-dir': { type: 'string', default: defaultDir },
       agents: { type: 'string' },
       name: { type: 'string' },
       path: { type: 'string', multiple: true },
       agent: { type: 'string', multiple: true },
       'no-ui': { type: 'boolean' },
-      'ui-port': { type: 'string' },
+      'ui-port': { type: 'string', default: process.env.UNUS_UI_PORT },
       'poll-ms': { type: 'string' },
       cwd: { type: 'string' },
       search: { type: 'string' },
@@ -37,12 +40,13 @@ async function main() {
       session: { type: 'string' },
       turns: { type: 'boolean' },
       out: { type: 'string' },
-      provider: { type: 'string' },
-      model: { type: 'string' },
-      'base-url': { type: 'string' },
+      provider: { type: 'string', default: process.env.UNUS_LLM_PROVIDER },
+      model: { type: 'string', default: process.env.UNUS_LLM_MODEL },
+      'base-url': { type: 'string', default: process.env.UNUS_LLM_BASE_URL },
       'max-turns': { type: 'string' },
     },
   });
+  if (v.help || positionals[0] === 'help') return usage;
   const [cmd] = positionals,
     dir = v['data-dir'];
   if (cmd === 'project' && dir) return projectCommand(dir, positionals[1], positionals.slice(2), v);
@@ -91,6 +95,7 @@ async function main() {
     }
     const port = Number(v['ui-port'] ?? 0);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('usage');
+    process.title = 'Unus';
     return daemon(dir, selected, poll, provider, v['no-ui'] ? false : port);
   }
   if (cmd === 'replay') {
@@ -152,7 +157,7 @@ try {
     e instanceof QueryError || (e instanceof Error && safeMessages.includes(e.message))
       ? e.message
       : e instanceof Error && (e.message === 'usage' || e instanceof TypeError)
-        ? 'context-agent project add DIR [--path DIR] [--agents LIST] [--name NAME] | list | remove NAME_OR_PATH [--data-dir DIR]\ncontext-agent daemon|start|stop|status|hooks-config|mcp-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N] [--ui-port N] [--no-ui]\ncontext-agent query --cwd DIR (--search TEXT | --doc PATH) [--data-dir DIR]\ncontext-agent doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\ncontext-agent replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]'
+        ? usage
         : 'Operation failed. Check data directory, permissions and source availability.',
   );
   process.exitCode = 1;

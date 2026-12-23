@@ -23,7 +23,7 @@ test('normalization preserves components and decodes only once', () => {
 });
 
 test('synthetic linked checkout shares common-dir, distinct root and branch', (t) => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'ca-git-')));
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'unus-git-')));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const a = join(base, 'main'),
     b = join(base, 'linked'),

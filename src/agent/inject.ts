@@ -5,7 +5,7 @@ import { atomicWrite, coldPaths, docExcerpt, readDoc } from '../store/docs.js';
 import { hashKey } from '../model/types.js';
 import { Runner, clip, frame, recentTurns, type Scope } from './runner.js';
 
-const system = `你是后台运行的跨会话上下文路由 Agent（Context Agent），不是前台聊天机器人。
+const system = `你是后台运行的跨会话上下文路由 Agent（Unus），不是前台聊天机器人。
 绝对不要回答目标会话里的用户问题！你的唯一职责是判断：结合项目记忆（overview 与其他会话刚更新的 changed 文档）和目标会话（sessionId）当前正在做的事（recent），是否需要调用 save_brief 工具为它准备一段背景简报。
 
 判断标准：

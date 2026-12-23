@@ -32,7 +32,7 @@ async function until(check) {
 }
 
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'ca-'));
+  const root = mkdtempSync(join(tmpdir(), 'unus-'));
   const dir = join(root, 'data');
   const cwd = join(root, 'project');
   const env = {
@@ -143,7 +143,7 @@ function antigravity(t) {
     }
     const output = JSON.parse(result.stdout);
     assert.deepEqual(output, {
-      injectSteps: [{ systemMessage: { systemMessage: body, metadata: { source: 'context-agent' } } }],
+      injectSteps: [{ systemMessage: { systemMessage: body, metadata: { source: 'unus' } } }],
     });
     return output.injectSteps[0].systemMessage.systemMessage;
   }
@@ -162,7 +162,7 @@ test('Antigravity claims once and filters system, explicit user and unframed gen
   for (const type of ['SYSTEM_MESSAGE', 'USER_INPUT', 'GENERIC']) {
     const content = '决定必须避免重复整理 ' + type;
     const fp = hashKey(content);
-    const body = '[CA id=' + type + ' fp=' + fp + ']\n' + content + '\n[/CA]';
+    const body = '<unus-note id="' + type + '" fp="' + fp + '">\n' + content + '\n</unus-note>';
     store.query(
       "INSERT INTO injections SELECT ?,project_id,id,epoch,'ready',?,'[]',?,?,?,NULL FROM sessions WHERE id=?",
     ).run(type, fp, body, Date.now(), Date.now() + 60000, session.id);
@@ -187,7 +187,7 @@ test('Antigravity cold start prepares an existing decision without a transcript 
   const fact = '决定统一使用 SQLite';
   writeFileSync(join(dir, 'projects', project_id, 'OVERVIEW.md'), '# 项目总览\n- ' + fact);
   const body = invoke('SessionStart', true);
-  assert.ok(body.startsWith('<context-agent-note id="') && body.includes(fact));
+  assert.ok(body.startsWith('<unus-note id="') && body.includes(fact));
   invoke('PreInvocation');
   append('SYSTEM_MESSAGE', body);
   await until(() => store.query("SELECT id FROM injections WHERE state='echoed'").get());
@@ -241,13 +241,13 @@ test('authenticated single claim, expiry and both host echo forms', async (t) =>
     for (const [name, mode] of [
       ['', 0o700],
       ['ipc.token', 0o600],
-      ['daemon.sock', 0o600],
+      ['unus.sock', 0o600],
     ])
       assert.equal(statSync(join(dir, 'run', name)).mode & 0o777, mode);
   }
   const claim = { op: 'claim', agent: 'codex', sessionId: 'b', eventName: 'SessionStart' };
   const seed = (id, session, expires = Date.now() + 60000) => {
-    const body = '[CA id=' + id + ' fp=fp-' + id + ']\nhello\n[/CA]';
+    const body = '<unus-note id="' + id + '" fp="fp-' + id + '">\nhello\n</unus-note>';
     store
       .query(
         "INSERT INTO injections SELECT ?,project_id,id,epoch,'ready',?,'[]',?,?,?,NULL FROM sessions WHERE native_id=?",
@@ -297,7 +297,7 @@ test('live Claude decision reaches Codex hook once and echo causes no new knowle
   const read = () => docs.map((path) => readFileSync(path, 'utf8'));
   const before = read();
   assert.ok(before.every((s) => s.includes(fact)));
-  assert.ok(packet.body.startsWith('<context-agent-note id="') && packet.body.includes(fact));
+  assert.ok(packet.body.startsWith('<unus-note id="') && packet.body.includes(fact));
   const result = hook();
   assert.equal(result.status, 0);
   assert.deepEqual(JSON.parse(result.stdout), {
@@ -401,9 +401,9 @@ test('CLI prints absolute hook paths without installing and stops via authentica
     }
   }
   const config = await cli('hooks-config', '--agent', 'antigravity');
-  const command = config['context-agent'].SessionStart[0].hooks[0].command;
+  const command = config['unus'].SessionStart[0].hooks[0].command;
   const rules = [{ hooks: [{ type: 'command', command, timeout: 10 }] }];
-  assert.deepEqual(config, { 'context-agent': { SessionStart: rules, PreInvocation: rules } });
+  assert.deepEqual(config, { 'unus': { SessionStart: rules, PreInvocation: rules } });
   for (const part of [process.execPath, resolve('dist/entry/hook.js'), '--agent antigravity', dir])
     assert.ok(command.includes(part));
   assert.equal(existsSync(dir), false);
@@ -487,7 +487,7 @@ test('new Claude session gets Codex overview on first concurrent claim and echoe
   const packets = replies.filter(r => r.body);
   assert.equal(packets.length, 1);
   const [{ body, id, fingerprint }] = packets;
-  assert.ok(body.startsWith(`<context-agent-note id="${id}" fp="${fingerprint}" source="local-project-memory">`));
+  assert.ok(body.startsWith(`<unus-note id="${id}" fp="${fingerprint}" source="local-project-memory">`));
   assert.ok(body.includes(fact));
   assert.deepEqual(await ipc({ ...req, eventName: 'UserPromptSubmit' }), { body: '' });
   claude({ uuid: 'echo', attachment: { type: 'hook_additional_context', content: body } });
@@ -497,16 +497,16 @@ test('new Claude session gets Codex overview on first concurrent claim and echoe
 test('policy respects Windows namespace, POSIX boundaries and nested agent restrictions', async () => {
   const { policy } = await import('../dist/store/config.js');
   const rules = policy({ projects: [
-    { name: 'windows', paths: ['C:/ca-fixture/Repo'], agents: ['claude'] },
-    { name: 'posix', paths: ['/Users/ca-fixture/repo'], agents: ['claude'] },
-    { name: 'nested', paths: ['/Users/ca-fixture/repo/private'], agents: ['codex'] },
+    { name: 'windows', paths: ['C:/unus-fixture/Repo'], agents: ['claude'] },
+    { name: 'posix', paths: ['/Users/unus-fixture/repo'], agents: ['claude'] },
+    { name: 'nested', paths: ['/Users/unus-fixture/repo/private'], agents: ['codex'] },
   ] }, ['claude', 'codex']);
-  assert.ok(rules.match('claude', [String.raw`\\?\c:\CA-Fixture\REPO\src`]));
-  assert.ok(rules.match('claude', ['file:///Users/ca-fixture/repo/src']));
-  assert.equal(rules.match('claude', ['/Users/ca-fixture/repo-old']), undefined);
-  assert.equal(rules.match('claude', ['/Users/ca-fixture/repo/../other']), undefined);
-  assert.equal(rules.match('claude', ['/Users/ca-fixture/repo/private']), undefined);
-  assert.ok(rules.match('codex', ['/other', '/Users/ca-fixture/repo/private']));
+  assert.ok(rules.match('claude', [String.raw`\\?\c:\UNUS-Fixture\REPO\src`]));
+  assert.ok(rules.match('claude', ['file:///Users/unus-fixture/repo/src']));
+  assert.equal(rules.match('claude', ['/Users/unus-fixture/repo-old']), undefined);
+  assert.equal(rules.match('claude', ['/Users/unus-fixture/repo/../other']), undefined);
+  assert.equal(rules.match('claude', ['/Users/unus-fixture/repo/private']), undefined);
+  assert.ok(rules.match('codex', ['/other', '/Users/unus-fixture/repo/private']));
 });
 
 test('a doc write invalidates unclaimed briefs and the hook waits for the replacement', async t => {

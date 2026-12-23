@@ -18,7 +18,7 @@ temp/
 
 # Local runtime / test data
 data/
-.context-agent/
+.unus/
 GEMINI.md
 
 # Common language artifacts (TBD)

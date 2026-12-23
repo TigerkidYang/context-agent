@@ -1,6 +1,6 @@
 ## Change
 
-Describe the problem, solution and related issue.
+Describe what changes for Unus users and link the [related issue](https://github.com/TigerkidYang/unus/issues).
 
 ## Verification
 

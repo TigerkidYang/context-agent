@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { mcpConfig } from '../dist/hooks.js';
-import { createOpenCodePlugin } from '../dist/entry/opencode-plugin.js';
+import { UnusPlugin, createUnusPlugin } from '../dist/entry/opencode-plugin.js';
 import { Store } from '../dist/store/db.js';
 import { policy, saveConfig } from '../dist/store/config.js';
 import { writeDoc } from '../dist/store/docs.js';
@@ -15,10 +15,22 @@ import { redact } from '../dist/ingest/io.js';
 import { Collector } from '../dist/ingest/collector.js';
 import { requestIpc } from '../dist/platform/ipc.js';
 
+test('Unus CLI help, data directory precedence and plugin exports', () => {
+  const dir = join(tmpdir(), 'unus cli');
+  const cli = (...args) => execFileSync(process.execPath, ['dist/cli.js', ...args], {
+    encoding: 'utf8', env: { ...process.env, UNUS_DATA_DIR: dir },
+  });
+  assert.match(cli('--help'), /^unus project /);
+  const config = (...args) => JSON.parse(cli('mcp-config', ...args)).mcpServers.unus.args;
+  assert.ok(config().includes(dir));
+  assert.ok(config('--data-dir', tmpdir()).includes(tmpdir()));
+  assert.equal(UnusPlugin, createUnusPlugin);
+});
+
 const agents = ['claude', 'codex', 'antigravity', 'opencode'];
 const doc = 'notes/决定.md';
 function fixture(t, split = false) {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ca integrations ')));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'unus integrations ')));
   const dir = join(root, 'data'), cwd = join(root, 'repo'), outside = cwd + '-other';
   mkdirSync(cwd);
   mkdirSync(outside);
@@ -83,7 +95,7 @@ test('Electron MCP launches use argument arrays and an explicit Node environment
       assert.match(config, /env = \{ ELECTRON_RUN_AS_NODE = "1" \}/);
       assert.equal(JSON.parse(config.split('\n')[2].slice(7))[2], dir);
     } else {
-      const entry = (config.mcpServers ?? config.mcp).context_agent;
+      const entry = (config.mcpServers ?? config.mcp).unus;
       assert.equal((entry.env ?? entry.environment).ELECTRON_RUN_AS_NODE, '1');
       assert.deepEqual((entry.args ?? entry.command.slice(1)).slice(1), ['--data-dir', dir, '--agent', agent]);
     }
@@ -122,7 +134,9 @@ test('live MCP, mixed framing, redacted project queries and immediate revocation
   const call = async (name, args, framed) =>
     (await rpc('tools/call', { name, arguments: { cwd, ...args } }, framed)).result;
   const data = result => JSON.parse(result.content[0].text);
-  assert.equal((await rpc('initialize', { protocolVersion: '2025-03-26' })).result.protocolVersion, '2025-03-26');
+  const init = await rpc('initialize', { protocolVersion: '2025-03-26' });
+  assert.equal(init.result.protocolVersion, '2025-03-26');
+  assert.equal(init.result.serverInfo.name, 'unus');
   server.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   const names = (await rpc('tools/list')).result.tools.map(x => x.name);
   assert.deepEqual(names, ['list_project_docs', 'read_project_doc', 'search_project_history', 'list_recent_sessions']);
@@ -160,27 +174,27 @@ test('removing a worktree hides its sessions and history', t => {
 
 test('CLI query and native OpenCode tools enforce worktree scope', async t => {
   const { dir, cwd, outside, cli } = fixture(t);
-  const plugin = await createOpenCodePlugin({ directory: cwd, worktree: '/', dataDir: dir });
-  const nested = await createOpenCodePlugin({ directory: cwd, worktree: outside, dataDir: dir });
-  assert.match(await nested.tool.context_list_docs.execute(), /OVERVIEW/);
-  const fallback = await createOpenCodePlugin({ directory: '', worktree: cwd, dataDir: dir });
-  assert.match(await fallback.tool.context_list_docs.execute(), /OVERVIEW/);
+  const plugin = await createUnusPlugin({ directory: cwd, worktree: '/', dataDir: dir });
+  const nested = await createUnusPlugin({ directory: cwd, worktree: outside, dataDir: dir });
+  assert.match(await nested.tool.unus_list_docs.execute(), /OVERVIEW/);
+  const fallback = await createUnusPlugin({ directory: '', worktree: cwd, dataDir: dir });
+  assert.match(await fallback.tool.unus_list_docs.execute(), /OVERVIEW/);
   const tools = plugin.tool;
-  assert.match(await tools.context_list_docs.execute({}), /决定/);
-  const body = await tools.context_read_doc.execute({ path: doc });
+  assert.match(await tools.unus_list_docs.execute({}), /决定/);
+  const body = await tools.unus_read_doc.execute({ path: doc });
   assert.match(body, /password=\[redacted\]/);
   assert.equal(cli('query', '--cwd', cwd, '--doc', doc), body);
-  const history = await tools.context_search_history.execute({ query: 'SQLite', limit: 2 });
+  const history = await tools.unus_search_history.execute({ query: 'SQLite', limit: 2 });
   assert.equal(JSON.parse(history).length, 2);
   assert.doesNotMatch(history, /hiddenValue/);
   assert.equal(cli('query', '--cwd', cwd, '--search', 'SQLite', '--limit', '2'), history);
   assert.throws(() => cli('query', '--cwd', outside, '--doc', doc), /Access denied/);
-  await assert.rejects(tools.context_read_doc.execute({ path: '../secret.md' }));
+  await assert.rejects(tools.unus_read_doc.execute({ path: '../secret.md' }));
   saveConfig(dir, { projects: [{ name: 'demo', paths: [cwd], agents: ['claude'] }] });
-  await assert.rejects(tools.context_list_docs.execute(), /Access denied/);
-  const denied = await createOpenCodePlugin({ directory: outside, dataDir: dir });
+  await assert.rejects(tools.unus_list_docs.execute(), /Access denied/);
+  const denied = await createUnusPlugin({ directory: outside, dataDir: dir });
   for (const [key, args] of Object.entries({
-    context_list_docs: {}, context_read_doc: { path: doc }, context_search_history: { query: 'SQLite' },
+    unus_list_docs: {}, unus_read_doc: { path: doc }, unus_search_history: { query: 'SQLite' },
   })) await assert.rejects(denied.tool[key].execute({ cwd, ...args }), /Access denied/);
 });
 
@@ -202,14 +216,14 @@ test('live OpenCode delivery, pause, offline and four agent CLI/status parity', 
     assert.deepEqual(JSON.parse(cli('hooks-config', '--agent', agent)), hooks[agent]);
     const snippet = cli('mcp-config', '--agent', agent);
     if (agent === 'codex') {
-      assert.match(snippet, /^\[mcp_servers.context_agent\]/);
+      assert.match(snippet, /^\[mcp_servers.unus\]/);
       assert.equal(snippet, mcp.codex);
     } else assert.deepEqual(JSON.parse(snippet), mcp[agent]);
     assert.match(snippet, /mcp\.js/);
     assert.match(snippet, /--data-dir/);
   }
   const plugin = await (await import(hooks.opencode.plugin[0])).default({ directory: cwd });
-  assert.match(await plugin.tool.context_list_docs.execute(), /决定/);
+  assert.match(await plugin.tool.unus_list_docs.execute(), /决定/);
   const claim = async sessionID => {
     const output = { system: ['existing'] };
     await plugin['experimental.chat.system.transform']({ sessionID }, output);
@@ -226,7 +240,7 @@ test('live OpenCode delivery, pause, offline and four agent CLI/status parity', 
   await transform({ sessionId: 'fresh' }, invalid);
   await transform({ sessionID: 42 }, invalid);
   assert.deepEqual(invalid.system, []);
-  assert.match((await claim('fresh'))[0], /<context-agent-note[\s\S]*SQLite/);
+  assert.match((await claim('fresh'))[0], /<unus-note[\s\S]*SQLite/);
   assert.deepEqual(await claim('fresh'), []);
   await api('daemon/pause', 'POST');
   assert.deepEqual(await claim('paused'), []);

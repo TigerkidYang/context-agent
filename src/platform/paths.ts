@@ -10,7 +10,7 @@ export function roots(env = process.env, home = homedir()) {
     opencode: resolve(env.XDG_DATA_HOME || join(home, '.local/share'), 'opencode'),
   };
 }
-export const defaultDir = join(homedir(), '.context-agent');
+export const defaultDir = resolve(process.env.UNUS_DATA_DIR || join(homedir(), '.unus'));
 
 export function normalizePath(input: string): string {
   let p = input;

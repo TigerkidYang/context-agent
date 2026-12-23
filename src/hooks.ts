@@ -30,7 +30,7 @@ export function hooksConfig(dir: string, agent: string) {
   }
   if (agent === 'antigravity') {
     const rules = [{ hooks: [{ type: 'command', command, timeout: 10 }] }];
-    return { 'context-agent': { SessionStart: rules, PreInvocation: rules } };
+    return { 'unus': { SessionStart: rules, PreInvocation: rules } };
   }
   const rules = [{ hooks: [{ type: 'command', command }] }];
   return { hooks: { SessionStart: rules, UserPromptSubmit: rules } };
@@ -42,10 +42,10 @@ export function mcpConfig(dir: string, agent: string) {
     '--data-dir', resolve(dir), '--agent', agent];
   const env = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : undefined;
   if (agent === 'codex') {
-    return ['[mcp_servers.context_agent]', 'command = ' + JSON.stringify(command),
+    return ['[mcp_servers.unus]', 'command = ' + JSON.stringify(command),
       'args = ' + JSON.stringify(args), ...(env ? ['env = { ELECTRON_RUN_AS_NODE = "1" }'] : [])].join('\n');
   }
   if (agent === 'opencode')
-    return { mcp: { context_agent: { type: 'local', command: [command, ...args], environment: env } } };
-  return { mcpServers: { context_agent: { command, args, env } } };
+    return { mcp: { unus: { type: 'local', command: [command, ...args], environment: env } } };
+  return { mcpServers: { unus: { command, args, env } } };
 }

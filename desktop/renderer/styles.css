@@ -505,10 +505,10 @@ button:focus-visible,
 .lane.off .badge {
   opacity: 0.35;
 }
-.lane.ca {
+.lane.unus {
   border-top: 1px solid var(--line);
 }
-.lane.ca .badge {
+.lane.unus .badge {
   background: var(--fg);
   color: var(--bg);
   border-color: var(--fg);
@@ -675,7 +675,7 @@ button:focus-visible,
   font: 500 9px var(--mono);
   color: var(--fg2);
 }
-.who.ca {
+.who.unus {
   background: var(--fg);
   color: var(--bg);
   border-color: var(--fg);

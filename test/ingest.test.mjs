@@ -11,7 +11,7 @@ import { sync, doctor } from '../dist/ingest/sync.js';
 import { digest } from '../dist/ingest/digest.js';
 
 function fixture(t, agent) {
-  const dir = mkdtempSync(join(tmpdir(), 'ca-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'unus-test-'));
   const hosts = Object.fromEntries(
     ['claude', 'codex', 'opencode', 'antigravity'].map((a) => [a, join(dir, a)]),
   );
@@ -265,7 +265,7 @@ test('CLI doctor stays anonymous, multi-agent selection and filtered turns', (t)
       ),
     );
   const report = cli('doctor');
-  assert.doesNotMatch(JSON.stringify(report), /hidden-session|sample-only|ca-test-/);
+  assert.doesNotMatch(JSON.stringify(report), /hidden-session|sample-only|unus-test-/);
   assert.equal(report[0].versions.transcript, '1.2.3');
   const result = cli('ingest', '--agent', 'claude,codex');
   assert.equal(result.agents.claude.added, 1);
@@ -319,7 +319,7 @@ test('schema matches the finalized DDL and known delivery echoes stay out of tur
   json(name, {
     ...row,
     uuid: 'b',
-    message: { role: 'user', content: '[CA id=P1 fp=fixture] sample [/CA]' },
+    message: { role: 'user', content: '<unus-note id="P1" fp="fixture"> sample </unus-note>' },
   });
   run();
   assert.equal(store.events()[1].origin, 'injected');

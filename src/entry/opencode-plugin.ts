@@ -43,7 +43,7 @@ function field(type: 'string' | 'number', optional = false) {
   };
 }
 
-export default async function ContextAgentPlugin({ directory, worktree, dataDir }: Context) {
+export default async function UnusPlugin({ directory, worktree, dataDir }: Context) {
   const cwd = directory || (worktree === '/' ? '' : worktree ?? '');
   const dir = dataDir ?? options.get('data-dir') ?? defaultDir;
   function native(name: string, description: string, args: Args) {
@@ -62,9 +62,9 @@ export default async function ContextAgentPlugin({ directory, worktree, dataDir 
       if (typeof reply?.body === 'string' && reply.body.trim()) output.system.push(reply.body);
     },
     tool: {
-      context_list_docs: native('list_project_docs', 'List project Markdown documents', {}),
-      context_read_doc: native('read_project_doc', 'Read a relative Markdown path', { path: field('string') }),
-      context_search_history: native('search_project_history', 'Search cross-agent project history', {
+      unus_list_docs: native('list_project_docs', 'List project Markdown documents', {}),
+      unus_read_doc: native('read_project_doc', 'Read a relative Markdown path', { path: field('string') }),
+      unus_search_history: native('search_project_history', 'Search cross-agent project history', {
         query: field('string'), limit: field('number', true),
       }),
     },
@@ -72,4 +72,4 @@ export default async function ContextAgentPlugin({ directory, worktree, dataDir 
 }
 
 // One factory identity also prevents duplicate registration by export-scanning hosts.
-export { ContextAgentPlugin as createOpenCodePlugin };
+export { UnusPlugin, UnusPlugin as createUnusPlugin };

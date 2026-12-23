@@ -1,5 +1,4 @@
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { defaultDir } from '../platform/paths.js';
 import { requestIpc } from '../platform/ipc.js';
 
 function option(name: string) {
@@ -10,7 +9,7 @@ function option(name: string) {
 async function hook() {
   const agent = option('agent');
   if (agent !== 'claude' && agent !== 'codex' && agent !== 'antigravity') return {};
-  const dir = option('data-dir') ?? join(homedir(), '.context-agent');
+  const dir = option('data-dir') ?? defaultDir;
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of process.stdin) {
@@ -50,7 +49,7 @@ async function hook() {
   const body = reply?.body;
   if (typeof body !== 'string' || !body.trim()) return {};
   if (ag) {
-    const systemMessage = { systemMessage: body, metadata: { source: 'context-agent' } };
+    const systemMessage = { systemMessage: body, metadata: { source: 'unus' } };
     return { injectSteps: [{ systemMessage }] };
   }
   return { hookSpecificOutput: { hookEventName: eventName, additionalContext: body } };

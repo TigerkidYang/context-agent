@@ -1,6 +1,6 @@
-# Context Agent v1 统一数据模型（精简定稿）
+# Unus v1 统一数据模型（精简定稿）
 
-本文定义采集、归一化、增量消费与本地存储契约，配套[系统架构](context-agent-architecture.md)。所有四家平台映射严格基于 [2026-12-14 本机实测](../research/comparison.md)。
+本文定义采集、归一化、增量消费与本地存储契约，配套[系统架构](unus-architecture.md)。所有四家平台映射严格基于 [2026-12-14 本机实测](../research/comparison.md)。
 
 ---
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | **SourceRef（来源指针）** | 宿主文件位置 / SQLite 主键 + 内容散列 | 追溯原始记录，不复制第二份全量 transcript |
 | **Event（逻辑事件）** | 规范化后的单条行为（用户输入、回复、工具、文件变更等），带稳定 `id` 与增量 `seq` | 屏蔽四家格式差异，支持原地修订（UPSERT）与增量消费 |
-| **TurnView / Digest（可读回合）** | 按回合聚合的高信噪比视图（意图 + 关键动作 + 结论/失败） | 给 Context Agent 阅读的输入格式，绝不把原始噪声流直接塞给模型 |
+| **TurnView / Digest（可读回合）** | 按回合聚合的高信噪比视图（意图 + 关键动作 + 结论/失败） | 给 Unus 阅读的输入格式，绝不把原始噪声流直接塞给模型 |
 
 ---
 
@@ -122,7 +122,7 @@ export interface TurnView {
   - Windows 剥离普通 `\\?\` 前缀并统一斜杠与盘符；`file://` URI 仅解码一次（如 `file:///c%3A/...` → `C:/...`）；保留原始大小写；通过 `git -C <cwd> rev-parse --git-common-dir` 与 `--show-toplevel` 区分同一仓库下的多个 linked worktree（共享 `projectId`，各自独立 `worktreeId`）。
   - 优先取事件内 `cwd` / Hook 传入的 `transcriptPath`，**绝不反解 Claude 编码目录名**。
 - **噪声过滤（可见性分层）**：
-  - `thinking` / `reasoning` 原文、加密块、签名、凭据、超长原始工具 stdout、计费心跳全部归入 `index` 或裁剪，**永不直接喂给 Context Agent**。
+  - `thinking` / `reasoning` 原文、加密块、签名、凭据、超长原始工具 stdout、计费心跳全部归入 `index` 或裁剪，**永不直接喂给 Unus**。
   - `origin === 'injected'` 的回声事件只做审计记录，绝不进入 `digest`。
 
 ---
@@ -160,7 +160,7 @@ export interface TurnView {
 
 ## 4. 精简本地存储设计（7 张核心 SQLite 表）
 
-默认数据目录 `~/.context-agent/`（当前用户可读写，位于所有目标项目之外），使用 Node.js 22+ 内置 `node:sqlite`（自有库开启 WAL + `foreign_keys = ON`）。
+默认数据目录 `~/.unus/`（当前用户可读写，位于所有目标项目之外），使用 Node.js 22+ 内置 `node:sqlite`（自有库开启 WAL + `foreign_keys = ON`）。
 
 ```sql
 PRAGMA foreign_keys = ON;

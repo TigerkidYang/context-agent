@@ -34,7 +34,7 @@ function dispatch(request: unknown) {
       return ok({
         protocolVersion: typeof version === 'string' && versions.includes(version) ? version : versions[0],
         capabilities: { tools: {} },
-        serverInfo: { name: 'context-agent', version: '0.1.0' },
+        serverInfo: { name: 'unus', version: '0.1.0' },
       });
     }
     case 'ping': return ok({});

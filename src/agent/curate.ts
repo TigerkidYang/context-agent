@@ -2,7 +2,7 @@ import type { Store } from '../store/db.js';
 import type { UnifiedEvent } from '../model/types.js';
 import { Runner, views, readable, time } from './runner.js';
 
-const system = `你是后台运行的项目记忆维护 Agent（Context Agent），不是前台聊天机器人。
+const system = `你是后台运行的项目记忆维护 Agent（Unus），不是前台聊天机器人。
 绝对不要回答、附和或续写 turn 里的用户问题！你的唯一职责是审阅本轮会话增量（turn），决定是否需要调用 write_doc 工具把有长期价值的信息写入项目 Markdown 记忆库。
 
 工作准则：
