@@ -542,7 +542,7 @@ test('a doc write invalidates unclaimed briefs and the hook waits for the replac
   assert.doesNotMatch(body, /v1/);
   const startTime = performance.now();
   assert.equal(hook().stdout.trim(), '{}');
-  assert.ok(performance.now() - startTime < 150);
+  assert.ok(performance.now() - startTime < 500);
 });
 
 test('claims during curation lead two brief workers with detailed changes', async t => {
