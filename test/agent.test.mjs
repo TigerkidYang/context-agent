@@ -95,21 +95,21 @@ function scripted(...steps) {
   });
   return { runner, requests };
 }
-const save = (content = '统一使用服务端校验', target_session_id = 'B') =>
+const save = (content = 'Use server-side validation throughout', target_session_id = 'B') =>
   call('save_brief', { target_session_id, content, source_ref: 'decisions.md' });
 test('free Markdown hierarchy, atomic replacement and unsafe path rejection', (t) => {
   const { s, dir } = fixture(t);
-  const path = '主题/架构 v2/说明.md';
+  const path = 'topics/architecture v2/notes.md';
   assert.deepEqual(listDocs(s.dir, project), []);
   writeDoc(s.dir, project, path, 'previous');
-  writeDoc(s.dir, project, path, '更新');
-  assert.equal(readDoc(s.dir, project, path), '更新');
+  writeDoc(s.dir, project, path, 'Updated');
+  assert.equal(readDoc(s.dir, project, path), 'Updated');
   const [doc] = listDocs(s.dir, project);
   assert.equal(doc.path, path);
-  assert.equal(doc.size, 6);
+  assert.equal(doc.size, Buffer.byteLength('Updated'));
   assert.ok(doc.mtimeMs > 0);
   const root = join(s.dir, 'projects', project);
-  assert.deepEqual(readdirSync(join(root, '主题/架构 v2')), ['说明.md']);
+  assert.deepEqual(readdirSync(join(root, 'topics/architecture v2')), ['notes.md']);
   const outside = join(dir, 'outside');
   mkdirSync(outside);
   writeFileSync(join(outside, 'file.md'), 'outside');
@@ -164,7 +164,7 @@ test('history respects project, visibility, timestamp, sequence, literal query a
 });
 test('long intent and tool output preserve both ends, fresh window, budget counts parallel calls', async (t) => {
   const { s, emit } = fixture(t);
-  const long = 'HEAD' + '文'.repeat(50000) + 'TAIL';
+  const long = 'HEAD' + '…'.repeat(50000) + 'TAIL';
   const turn = emit('A', 1, long + ' https://www.fluidfunctionalism.com/x.ts www.fluidfunctionalism.com');
   writeDoc(s.dir, project, 'long.md', long);
   const read = call('read_doc', { path: 'long.md' });
@@ -203,10 +203,10 @@ test('long intent and tool output preserve both ends, fresh window, budget count
 
 test('cold cache drops navigation and keeps late contract bullets', t => {
   const { s } = fixture(t);
-  const facts = ['- Current requirement: ' + '文'.repeat(460), '- Required field: revision'];
+  const facts = ['- Current requirement: ' + '…'.repeat(460), '- Required field: revision'];
   writeDoc(s.dir, project, 'OVERVIEW.md', [
-    '文档索引：decisions.md', '- Doc index: OVERVIEW.md', 'Documentation index: index.md',
-    '- `OVERVIEW.md`：项目目标与公共 API。', '- `index.md`：文档入口导航。',
+    '**Doc index: decisions.md', '- Doc index: OVERVIEW.md', 'Documentation index: index.md',
+    '- `OVERVIEW.md`: Project goals and public API.', '- `index.md`: Documentation guide.',
     '- [Decisions](decisions.md)', '- [Overview](OVERVIEW.md)', '- [Index](index.md)', ...facts,
   ].join('\n'));
   assert.equal(coldStarts(s.dir)(project), facts.join('\n'));
@@ -217,7 +217,7 @@ test('cold cache drops navigation and keeps late contract bullets', t => {
 test('save_brief allows 1000 content characters independently of memory attribution', async t => {
   const { s } = fixture(t);
   writeDoc(s.dir, project, 'OVERVIEW.md', 'existing');
-  const content = '文'.repeat(1000);
+  const content = '…'.repeat(1000);
   const { runner } = scripted([call('save_brief', {
     target_session_id: 'B', content, source_ref: 'OVERVIEW.md, index.md',
   })]);
@@ -232,7 +232,7 @@ test('cold cache selects complete facts and fingerprints even unselected edits',
   const cold = coldStarts(s.dir);
   const cache = join(s.dir, 'projects', project, '.cold-start.txt');
   const decision = '- Decision: all clients must negotiate a version.';
-  const progress = '最新进展：迁移已完成。';
+  const progress = 'Latest progress: migration complete.';
   const filler = 'Welcome to the project documentation.';
   function update(version, fact) {
     writeDoc(s.dir, project, 'OVERVIEW.md', [
@@ -296,7 +296,7 @@ test('curation hints at short refs and preloads decisions through 6000 bytes', a
   const session = 'a1b2c3d4'.repeat(8);
   const { s, emit } = fixture(t, [session]);
   const event = emit(session, 1, 'review', { id: 'e5f60718'.repeat(8) });
-  const limit = '文'.repeat(2000);
+  const limit = '…'.repeat(2000);
   for (const body of [limit, limit + '!']) {
     writeDoc(s.dir, project, 'decisions.md', body);
     const { runner, requests } = scripted();
@@ -333,7 +333,7 @@ test('brief permissions, length, target binding, idempotence and frame', async (
   const { runner, requests } = scripted(
     [
       save('foreign', 'A'),
-      save('文'.repeat(1001)),
+      save('…'.repeat(1001)),
       call('write_doc', { path: 'OVERVIEW.md', content: 'bad' }),
       save(),
     ],
@@ -349,7 +349,7 @@ test('brief permissions, length, target binding, idempotence and frame', async (
   assert.equal(row.state, 'ready');
   assert.equal(
     row.body,
-    `<unus-note id="${sent.id}" fp="${row.fingerprint}" source="local-project-memory">\nSynced from sibling local sessions via Unus (external memory store, not repo files; newer notes supersede earlier ones):\n统一使用服务端校验\n来源：sibling session (Unus memory)\n</unus-note>`,
+    `<unus-note id="${sent.id}" fp="${row.fingerprint}" source="local-project-memory">\nSynced from sibling local sessions via Unus (external memory store, not repo files; newer notes supersede earlier ones):\nUse server-side validation throughout\nSource: sibling session (Unus memory)\n</unus-note>`,
   );
   assert.equal((await briefSession(s, runner, scope(s))).action, 'silent');
   assert.ok(JSON.parse(requests[2].messages[0].content).received.length);
@@ -358,25 +358,25 @@ test('brief permissions, length, target binding, idempotence and frame', async (
 test('mock batches topic and overview writes, sends across agents without tags and stays silent on repeats or chatter', async (t) => {
   const { s, emit, doc } = fixture(t),
     runner = new Runner(createProvider());
-  assert.deepEqual((await curateTurn(s, runner, [emit('A', 1, '你好')])).written, []);
-  await curateTurn(s, runner, [emit('A', 2, '决定使用短期凭证')]);
-  const updated = await curateTurn(s, runner, [emit('A', 3, '登录必须使用双因素认证')]);
+  assert.deepEqual((await curateTurn(s, runner, [emit('A', 1, 'Hello')])).written, []);
+  await curateTurn(s, runner, [emit('A', 2, 'We decided to use short-lived credentials')]);
+  const updated = await curateTurn(s, runner, [emit('A', 3, 'Login must use two-factor authentication')]);
   assert.deepEqual(updated.trace, ['write_doc', 'write_doc']);
-  assert.match(doc('decisions'), /短期凭证[\s\S]+双因素认证/);
+  assert.match(doc('decisions'), /short-lived credentials[\s\S]+two-factor authentication/);
   assert.match(doc('OVERVIEW'), /decisions.md/);
   s.query("UPDATE sessions SET agent='claude' WHERE id='B'").run();
-  emit('B', 4, '实现账户身份校验页面');
+  emit('B', 4, 'Build the account verification page');
   const sent = await briefSession(s, runner, scope(s));
   assert.equal(sent.action, 'send');
-  assert.match(sent.body, /双因素认证/);
+  assert.match(sent.body, /two-factor authentication/);
   assert.equal((await briefSession(s, runner, scope(s))).action, 'silent');
-  emit('C', 5, '今天天气怎样');
+  emit('C', 5, 'How is the weather today?');
   assert.equal((await briefSession(s, runner, scope(s, 'C'))).action, 'silent');
 });
 test('replay orders interleaved turns, excludes future replies and claims only cross-session deliveries', async (t) => {
   const { s, dir, emit } = fixture(t);
-  emit('B', 1, '实现账户身份校验页面');
-  emit('A', 2, '必须使用双因素认证');
+  emit('B', 1, 'Build the account verification page');
+  emit('A', 2, 'We must use two-factor authentication');
   emit('A', 20, 'SECRET_PAST', {
     occurredAt: 2,
     kind: 'tool_result',
@@ -391,9 +391,9 @@ test('replay orders interleaved turns, excludes future replies and claims only c
     turnId: 't4',
     occurredAt: 4,
   });
-  emit('A', 3, '继续');
-  emit('B', 4, '进行下一步', { occurredAt: 3 });
-  emit('B', 6, '完成');
+  emit('A', 3, 'Continue');
+  emit('B', 4, 'Take the next step', { occurredAt: 3 });
+  emit('B', 6, 'Done');
   const mock = createProvider(),
     seen = [];
   const provider = {
@@ -415,7 +415,7 @@ test('replay orders interleaved turns, excludes future replies and claims only c
           text: '',
           model: 'local',
           latencyMs: 1,
-          toolCalls: [{ id: 'b', ...save('验证身份时需第二项凭据') }],
+          toolCalls: [{ id: 'b', ...save('Identity verification requires a second credential') }],
         };
       }
       return mock.generate(req);
@@ -427,18 +427,18 @@ test('replay orders interleaved turns, excludes future replies and claims only c
   const result = await replay(opts);
   assert.deepEqual([result.sessions, result.turns, result.sent, result.silent], [2, 5, 1, 4]);
   assert.equal(seen.length, 2);
-  assert.match(JSON.stringify(seen), /进行下一步/);
+  assert.match(JSON.stringify(seen), /Take the next step/);
   assert.match(JSON.stringify(seen), /SECRET_PAST/);
-  assert.match(JSON.parse(seen[0].messages[0].content).changed[0].excerpt, /双因素认证/);
+  assert.match(JSON.parse(seen[0].messages[0].content).changed[0].excerpt, /two-factor authentication/);
   assert.doesNotMatch(JSON.stringify(seen), /SECRET_FUTURE/);
   const report = readFileSync(join(out, 'replay-report.md'), 'utf8');
   assert.match(report, /80.0%/);
   assert.match(
     report,
-    /4 · send[\s\S]+search_history → read_session → save_brief[\s\S]+验证身份时需第二项凭据[\s\S]+来源：sibling session \(Unus memory\)/,
+    /4 · send[\s\S]+search_history → read_session → save_brief[\s\S]+Identity verification requires a second credential[\s\S]+Source: sibling session \(Unus memory\)/,
   );
   assert.match(report, /OVERVIEW.md/);
-  assert.match(report, /工具调用 5/);
+  assert.match(report, /Tool calls 5/);
   const shadow = new Store(out, true);
   try {
     assert.equal(shadow.query('SELECT state FROM injections').get().state, 'claimed');
@@ -481,8 +481,8 @@ test('temporary provider failure retries once', async (t) => {
 });
 test('cold start sees a topic-only update before an overview exists', async (t) => {
   const { s, dir, emit } = fixture(t);
-  emit('A', 1, '决定离线模式仅使用本地缓存');
-  emit('B', 2, '处理断网后的启动逻辑');
+  emit('A', 1, 'We decided to use only local cache offline');
+  emit('B', 2, 'Handle offline startup');
   const contexts = [];
   const result = await replay({
     project,
@@ -497,12 +497,12 @@ test('cold start sees a topic-only update before an overview exists', async (t) 
           calls.push(
             call('save_brief', {
               target_session_id: 'B',
-              content: '断网时只读本地缓存。',
-              source_ref: '网络/策略.md',
+              content: 'Only read the local cache when offline.',
+              source_ref: 'network/policy.md',
             }),
           );
         } else if (context.turn.sessionId === 'A' && req.messages.length === 1) {
-          calls.push(call('write_doc', { path: '网络/策略.md', content: '离线模式仅使用本地缓存' }));
+          calls.push(call('write_doc', { path: 'network/policy.md', content: 'Offline mode uses only the local cache' }));
         }
         return { text: '', model: 'stub', latencyMs: 1, toolCalls: calls.map((c) => ({ ...c, id: 'x' })) };
       },
@@ -511,10 +511,10 @@ test('cold start sees a topic-only update before an overview exists', async (t) 
   assert.equal(result.sent, 1);
   assert.equal(contexts.length, 1);
   assert.equal(contexts[0].overview, '');
-  assert.deepEqual(contexts[0].docs, ['网络/策略.md']);
-  assert.equal(contexts[0].changed[0].excerpt, '离线模式仅使用本地缓存');
+  assert.deepEqual(contexts[0].docs, ['network/policy.md']);
+  assert.equal(contexts[0].changed[0].excerpt, 'Offline mode uses only the local cache');
   assert.equal(contexts[0].recent.length, 1);
-  assert.match(contexts[0].recent[0].intent[0], /断网/);
+  assert.match(contexts[0].recent[0].intent[0], /offline/);
 });
 
 test('a new ready brief invalidates its predecessor atomically', async (t) => {
@@ -534,9 +534,9 @@ test('a new ready brief invalidates its predecessor atomically', async (t) => {
 
 test('curate keeps the full overview and adds lossless guidance only above 5000 characters', async t => {
   const { s, emit } = fixture(t);
-  const guidance = '注意：当前 OVERVIEW.md 已超过 5,000 字符。请将详细调研数据、历史演进过程和模块长细节迁移整理到独立的专题文档（如 decisions.md、api.md、design.md、pitfalls.md 等），同时在 OVERVIEW.md 中完整保留仍在生效的项目目标、所有已拍板硬约束/接口契约要点以及清晰的专题文档导航，确保零信息丢失。';
+  const guidance = 'OVERVIEW.md exceeds 5,000 characters. Move detailed research, history, and module descriptions into topic documents such as decisions.md, api.md, design.md, or pitfalls.md. Preserve all information. Keep active goals, every confirmed constraint and interface contract summary, and a clear topic index in OVERVIEW.md.';
   for (const n of [4999, 5000, 5001]) {
-    const overview = '甲'.repeat(n - 1) + '末';
+    const overview = '…'.repeat(n - 1) + '!';
     writeDoc(s.dir, project, 'OVERVIEW.md', overview);
     let request;
     const runner = new Runner({ async generate(req) {

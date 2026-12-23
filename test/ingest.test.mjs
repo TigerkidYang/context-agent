@@ -68,12 +68,12 @@ test('Claude mixed blocks, lanes, compact, bad lines, partial UTF-8, TurnView', 
     { type: 'attachment', sessionId: 's', attachment: { type: 'hook_success' } },
     { type: 'attachment', sessionId: 's', attachment: { type: 'hook_additional_context' } },
     { ...row('3', 'user', 'hidden'), isMeta: true },
-    row('4', 'assistant', '答'.repeat(8000)),
+    row('4', 'assistant', '…'.repeat(8000)),
     { sessionId: 's', type: 'system', subtype: 'compact_boundary' },
   );
   appendFileSync(file, 'bad\n');
   json('projects/encoded/s/subagents/x/subagents/agent-child.jsonl', row('5', 'assistant', 'child'));
-  const next = Buffer.from(JSON.stringify(row('6', 'user', '新')) + '\n');
+  const next = Buffer.from(JSON.stringify(row('6', 'user', '✓')) + '\n');
   appendFileSync(file, next.subarray(0, -5));
   assert.equal(run().badRows, 1);
   const s = store.query("SELECT * FROM sessions WHERE lane='main'").get();
@@ -98,7 +98,7 @@ test('Claude mixed blocks, lanes, compact, bad lines, partial UTF-8, TurnView', 
   assert.equal(store.stats().sessions, 2);
   replay();
   const path = join(store.dir, 'projects', s.project_id, 'index.md');
-  assert.match(readFileSync(path, 'utf8'), /项目目标/);
+  assert.match(readFileSync(path, 'utf8'), /Project goals/);
   writeDoc(store.dir, s.project_id, 'index.md', 'updated');
   run();
   assert.equal(readFileSync(path, 'utf8'), 'updated');

@@ -135,5 +135,5 @@ Unus indexes local sessions in SQLite. A configured model reviews completed turn
 | --- | --- |
 | [src/](src/) · [desktop/](desktop/) · [test/](test/) | Core and CLI · Electron app · test suite |
 | [Decisions](docs/decisions.md) · [Open questions](docs/open-questions.md) | Design choices and remaining validation |
-| [Agent comparison](docs/research/comparison.md) · [Data model](docs/design/unified-data-model.md) | Host research and event schema (Chinese) |
+| [Agent comparison](docs/research/comparison.md) · [Data model](docs/design/unified-data-model.md) | Host research and event schema |
 | [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) | Development, private reporting and reuse |

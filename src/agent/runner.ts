@@ -121,25 +121,25 @@ export function recentTurns(store: Store, scope: Scope, session = scope.sessionI
 const str = { type: 'string' } as const,
   integer = { type: 'integer' } as const;
 const definitions: Tool[] = [
-  { name: 'read_doc', description: '读取项目 Markdown 文档', parameters: object({ path: str }) },
+  { name: 'read_doc', description: 'Read a project Markdown document', parameters: object({ path: str }) },
   {
     name: 'write_doc',
-    description: '原子替换全文，先读已有内容，不要覆盖被截断的文档',
+    description: 'Atomically replace the full document. Read existing content first. Never overwrite a truncated document.',
     parameters: object({ path: str, content: str }),
   },
   {
     name: 'search_history',
-    description: '搜索项目历史关键词或文件路径',
+    description: 'Search project history by keyword or file path',
     parameters: { ...object({ query: str, limit: integer }), required: ['query'] },
   },
   {
     name: 'read_session',
-    description: '读取项目会话最近几轮',
+    description: 'Read recent turns in a project session',
     parameters: { ...object({ session_id: str, last_n_turns: integer }), required: ['session_id'] },
   },
   {
     name: 'save_brief',
-    description: '为当前目标会话保存一次简报，新契约须明确取代哪些旧约定，出处填会话或事件编号，勿引用内部记忆文件名',
+    description: 'Save one brief for the target session. Specify which agreements new contracts supersede. Cite session or event IDs and omit internal memory filenames.',
     parameters: object({ target_session_id: str, content: str, source_ref: str }),
   },
 ];
@@ -180,7 +180,7 @@ function save(store: Store, s: Scope, content: string, source: string) {
   const citation = /\b(?:decisions|overview|index)\.md\b/i.test(source)
     ? 'sibling session (Unus memory)'
     : clip(source, 500);
-  const detail = content + '\n来源：' + citation;
+  const detail = content + '\nSource: ' + citation;
   if ([...content].length > 1000 || /<\/?unus-note\b/i.test(detail)) throw Error();
   const { id, fingerprint: fp, body } = frame(projectId, sessionId, content, detail);
   return store.transaction(() => {
@@ -296,7 +296,7 @@ export class Runner {
     let retried = false;
     while (trace.length < budget && !saved) {
       const req = {
-        system: system + '\n剩余工具调用次数：' + (budget - trace.length),
+        system: system + '\nRemaining tool calls: ' + (budget - trace.length),
         messages: [...messages],
         tools,
         maxOutputTokens: brief ? 2048 : 6144,

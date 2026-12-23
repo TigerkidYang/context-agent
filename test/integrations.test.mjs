@@ -28,7 +28,7 @@ test('Unus CLI help, data directory precedence and plugin exports', () => {
 });
 
 const agents = ['claude', 'codex', 'antigravity', 'opencode'];
-const doc = 'notes/决定.md';
+const doc = 'notes/decision–record.md';
 function fixture(t, split = false) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'unus integrations ')));
   const dir = join(root, 'data'), cwd = join(root, 'repo'), outside = cwd + '-other';
@@ -47,7 +47,7 @@ function fixture(t, split = false) {
     store.close();
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   });
-  writeDoc(dir, access.ids[0], doc, '决定 use SQLite password=hiddenValue');
+  writeDoc(dir, access.ids[0], doc, 'Decision to use SQLite password=hiddenValue');
   writeDoc(dir, access.ids[0], 'OVERVIEW.md', 'Decision to use SQLite for project records.');
   for (const [i, agent] of agents.entries()) {
     const s = new Collector(store, agent, root, Infinity, false, undefined, access).session(agent,
@@ -114,7 +114,7 @@ test('live MCP, mixed framing, redacted project queries and immediate revocation
     if (framed) {
       const bytes = Buffer.from(body);
       server.stdin.write('Content-Length: ' + bytes.length + '\r\n\r\n');
-      const split = bytes.indexOf('决') + 1;
+      const split = bytes.indexOf('–') + 1;
       server.stdin.write(bytes.subarray(0, split));
       server.stdin.write(bytes.subarray(split));
       // Append a line response so readline can delimit the header-framed body.
@@ -141,7 +141,7 @@ test('live MCP, mixed framing, redacted project queries and immediate revocation
   const names = (await rpc('tools/list')).result.tools.map(x => x.name);
   assert.deepEqual(names, ['list_project_docs', 'read_project_doc', 'search_project_history', 'list_recent_sessions']);
   assert.ok(data(await call(names[0])).some(d => d.path === doc));
-  assert.match((await call(names[1], { path: doc }, true)).content[0].text, /决定.*\[redacted\]/);
+  assert.match((await call(names[1], { path: doc }, true)).content[0].text, /Decision.*\[redacted\]/);
   assert.deepEqual(data(await call(names[2], { query: 'sqlite' })).map(e => e.agent), [...agents].reverse());
   assert.deepEqual(data(await call(names[2], { query: 'hiddenValue' })), []);
   const recent = data(await call(names[3], { limit: 1 }));
@@ -180,7 +180,7 @@ test('CLI query and native OpenCode tools enforce worktree scope', async t => {
   const fallback = await createUnusPlugin({ directory: '', worktree: cwd, dataDir: dir });
   assert.match(await fallback.tool.unus_list_docs.execute(), /OVERVIEW/);
   const tools = plugin.tool;
-  assert.match(await tools.unus_list_docs.execute({}), /决定/);
+  assert.match(await tools.unus_list_docs.execute({}), /decision/);
   const body = await tools.unus_read_doc.execute({ path: doc });
   assert.match(body, /password=\[redacted\]/);
   assert.equal(cli('query', '--cwd', cwd, '--doc', doc), body);
@@ -223,7 +223,7 @@ test('live OpenCode delivery, pause, offline and four agent CLI/status parity', 
     assert.match(snippet, /--data-dir/);
   }
   const plugin = await (await import(hooks.opencode.plugin[0])).default({ directory: cwd });
-  assert.match(await plugin.tool.unus_list_docs.execute(), /决定/);
+  assert.match(await plugin.tool.unus_list_docs.execute(), /decision/);
   const claim = async sessionID => {
     const output = { system: ['existing'] };
     await plugin['experimental.chat.system.transform']({ sessionID }, output);

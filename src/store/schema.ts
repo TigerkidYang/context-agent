@@ -1,7 +1,7 @@
 export const schema = `
 PRAGMA foreign_keys = ON;
 
--- 1. 项目与工作树
+-- 1. Projects and worktrees
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL,                  -- 'git' | 'directory'
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS worktrees (
   UNIQUE(project_id, root_path)
 );
 
--- 2. 会话与当前工作焦点（合并原 workspace 与 awareness）
+-- 2. Sessions and current focus (formerly workspace and awareness)
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,
   agent TEXT NOT NULL,
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project_id, activity, last_event_ms);
 
--- 3. 采集来源与增量游标
+-- 3. Ingestion sources and incremental cursors
 CREATE TABLE IF NOT EXISTS sources (
   id TEXT PRIMARY KEY,
   agent TEXT NOT NULL,
@@ -46,10 +46,10 @@ CREATE TABLE IF NOT EXISTS sources (
   UNIQUE(agent, path)
 );
 
--- 4. 统一逻辑事件（UPSERT 最新修订，seq 驱动增量消费）
+-- 4. Logical events (upsert the latest revision and consume by seq)
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY,
-  seq INTEGER UNIQUE NOT NULL,         -- 由单写者分配的全局单调递增序号
+  seq INTEGER UNIQUE NOT NULL,         -- Globally increasing sequence assigned by the sole writer
   rev INTEGER NOT NULL DEFAULT 1,
   session_id TEXT NOT NULL REFERENCES sessions(id),
   project_id TEXT REFERENCES projects(id),
@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_project_seq ON events(project_id, seq);
 CREATE INDEX IF NOT EXISTS idx_events_session_turn ON events(session_id, turn_id, seq);
 
--- 5. 文件触达索引（用于 O(1) 检测跨 Session 文件碰撞）
+-- 5. File access index for O(1) cross-session collision checks
 CREATE TABLE IF NOT EXISTS file_touches (
   worktree_id TEXT NOT NULL REFERENCES worktrees(id),
   path TEXT NOT NULL,
@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS file_touches (
 );
 CREATE INDEX IF NOT EXISTS idx_touches_path ON file_touches(worktree_id, path, observed_ms);
 
--- 6. 项目知识轻量索引（正文存 Markdown，此表可随时从 Markdown 重建）
+-- 6. Project knowledge index, rebuildable from Markdown bodies
 CREATE TABLE IF NOT EXISTS knowledge_items (
   project_id TEXT NOT NULL REFERENCES projects(id),
   item_id TEXT NOT NULL,
@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS knowledge_items (
   kind TEXT NOT NULL,                  -- decision | fact | failure | question | work
   status TEXT NOT NULL,                -- active | conflict | superseded
   relpath TEXT NOT NULL,
-  worktree_id TEXT,                    -- NULL 表示全项目适用
+  worktree_id TEXT,                    -- NULL applies to the whole project
   files_json TEXT NOT NULL DEFAULT '[]',
   topics_json TEXT NOT NULL DEFAULT '[]',
   refs_json TEXT NOT NULL DEFAULT '[]',
@@ -97,16 +97,16 @@ CREATE TABLE IF NOT EXISTS knowledge_items (
   PRIMARY KEY (project_id, item_id)
 );
 
--- 7. 预编译注入包 + 交付状态 + 防回环账本（合一）
+-- 7. Precompiled injection packages, delivery state and loop prevention
 CREATE TABLE IF NOT EXISTS injections (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(id),
   session_id TEXT NOT NULL REFERENCES sessions(id),
   epoch INTEGER NOT NULL,
   state TEXT NOT NULL,                 -- ready | claimed | echoed | expired | invalidated
-  fingerprint TEXT NOT NULL,           -- 包级防回环指纹
-  fact_keys_json TEXT NOT NULL,        -- 包含的去重事实键列表
-  body TEXT NOT NULL,                  -- 渲染好的最终注入文本
+  fingerprint TEXT NOT NULL,           -- Package fingerprint for loop detection
+  fact_keys_json TEXT NOT NULL,        -- Fact keys for deduplication
+  body TEXT NOT NULL,                  -- Final rendered injection text
   created_ms INTEGER NOT NULL,
   expires_ms INTEGER NOT NULL,
   claimed_ms INTEGER

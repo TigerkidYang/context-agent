@@ -1,202 +1,202 @@
-# Context Agent 多后端模型接入调研
+# Context Agent model provider research
 
-核验于 2026-12-14 · 面向用户本机运行的开源版本 · 适用任务为无人值守的短时上下文整理
+Reviewed 2026-12-14 for the locally run open-source edition and short, unattended context curation tasks.
 
-## 1. 决策摘要
+## 1. Summary
 
-**首期提供三个入口**，分别是「使用本机模型」「连接 ChatGPT」「使用 API 密钥或兼容地址」。底层共用 Chat Completions、Responses、Messages 三种请求格式。先让用户看到数据会发给谁、扣哪个账户，再用合成数据测试所选模型。没有授权时保持停用。
+**Offer three initial choices** — run locally, connect ChatGPT, or supply an API key or compatible endpoint. Share Chat Completions, Responses and Messages adapters. Show who receives data and which account pays before testing the selected model with synthetic input. Keep inference disabled until authorized.
 
-- **已有订阅**。符合条件的开源本地客户端可用 [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) 获得用户明确授予的 Responses 调用权。Claude 部分套餐可[关联 Console 领取 API 额度](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans)。OpenCode Go [公开提供应用调用端点](https://opencode.ai/docs/console/go)。这三条分别复用登录、账单抵扣、套餐专用 API。
-- **已有免费额度**。先选纯本地模型。公开、非敏感项目可选 Gemini API 免费层、OpenRouter 免费模型或 OpenCode 免费模型。显式锁定免费路由，额度耗尽即停。不要用真实私有仓库试连。
-- **已有企业额度**。先接受组织提供的兼容网关和部署名，再按需求做云身份。已有云账户不保证赠金能抵扣具体地区和模型。
-- **最大风险**。把订阅密钥可填入某个编程工具误解为允许任意后台任务。即使用户全程在本机运行，百炼、Kimi Code 等的交互限制仍然适用。用户勾选同意无法解除厂商禁令。
+- **Subscriptions.** Eligible local open-source clients can request explicit Responses access through [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source). Some Claude plans can [link Console for API credits](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans). OpenCode Go [publishes an application endpoint](https://opencode.ai/docs/console/go). These options reuse a login, billing credits and a plan-specific API respectively.
+- **Free allowances.** Prefer local models. Public, nonsensitive projects can consider the Gemini API free tier or free OpenRouter or OpenCode models. Pin free routes and stop when exhausted. Never test connectivity with real private repositories.
+- **Enterprise budgets.** Accept an organization gateway and deployment name first. Add cloud identities on demand. Check credit eligibility for each region and model.
+- **Main risk.** A programming tool accepting a plan key does not establish permission for unattended work. Interactive restrictions such as those on Alibaba Cloud Model Studio and Kimi Code still apply locally. User consent cannot waive provider restrictions.
 
-### 证据与边界
+### Evidence and limits
 
-| 证据层 | 能证明什么 | 本文如何使用 |
-|---|---|---|
-| 厂商条款、帮助中心、开发者协议 | 指定产品、身份、客户端与用途的授权或限制 | 判断能否作为独立客户端发布。具体购买地区、企业合同和管理员策略还需匹配 |
-| 项目官方文档、源码 | 某版本实际集成方式 | 说明技术可行性。项目获得的合作权限无法转授 |
-| 社区实测、故障报告 | 某个时间、账户和版本的观察 | 单独注明成功或失败。不能推算封号概率，也不能保证持续可用 |
-| 本文工程判断 | 适配度、实现成本和优先级 | 未登录个人账户、未消耗额度、未跑延迟基准。表中无实测性能排名 |
+| Evidence | What it establishes | Application |
+| --- | --- | --- |
+| Vendor terms, support materials and developer agreements | Permissions or restrictions by product, identity, client and use | Assess independent distribution against purchase region, enterprise contract and administrator policy |
+| Official project documentation and code | How a particular version integrates | Technical feasibility only. Partner privileges cannot transfer |
+| Community tests and incidents | Observations for a specific date, account and version | Record successes and failures separately. Neither ongoing availability nor suspension probability follows |
+| Engineering judgment | Fit, effort and priority | No personal logins, quota consumption, latency benchmarks or measured performance rankings |
 
-源码基线为 [OpenClaw 8e89e17](https://github.com/openclaw/openclaw/tree/8e89e1781e1c5463a990d3d5434e222c0132f6ce) 与 [OpenCode 6eb263b](https://github.com/anomalyco/opencode/tree/6eb263ba964d0a41449538d5d3fc94cb24b62990)。下文源码链接锁定提交，在线政策链接随厂商更新。本文聚焦文本推理，排除仅提供图像、音视频、搜索、嵌入的插件。风险按当前后台用途判断，属于工程选型依据。
+Source baselines are [OpenClaw 8e89e17](https://github.com/openclaw/openclaw/tree/8e89e1781e1c5463a990d3d5434e222c0132f6ce) and [OpenCode 6eb263b](https://github.com/anomalyco/opencode/tree/6eb263ba964d0a41449538d5d3fc94cb24b62990). Source links pin commits. Online policies can change. This review covers text inference for background tasks and excludes plugins limited to images, audio, video, search or embeddings. Risk ratings guide engineering choices.
 
-## 2. OpenClaw 如何把账户接入模型
+## 2. How OpenClaw connects accounts to models
 
-### 2.1 从模型名到实际请求
+### 2.1 From model name to request
 
-1. **选择模型与路由**。[官方目录](https://docs.openclaw.ai/providers)按 `provider/model` 组织模型。[Provider 插件](https://docs.openclaw.ai/concepts/model-providers/control-ui-and-keys)承担登录、模型发现、请求适配和额度查询等差异。自定义 [models.providers](https://docs.openclaw.ai/concepts/model-providers/custom-providers) 可声明 base URL、API 类型、模型和认证。模型名相同也可能由不同账户、请求协议或 Agent 运行时执行。
-2. **区分推理库与 Agent 运行时**。当前仓库有自己的 [@openclaw/ai 清单](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/packages/ai/package.json) 和 [ProviderModel、ProviderContext 等类型](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/packages/ai/src/provider-types.ts)，复用 openai、@anthropic-ai/sdk、@google/genai、TypeBox、Zod 等。不能以旧版 Pi 教程推断所有认证都由 pi-ai 负责。原生 Codex、Claude CLI、Copilot SDK 还可以接管整个回合，包含工具与会话生命周期。
-3. **选择谁管理凭证**。[OAuth 说明](https://docs.openclaw.ai/concepts/oauth)和[凭证语义](https://docs.openclaw.ai/auth-credential-semantics)区分 API key、token、可刷新的 OAuth 档案与外部 CLI。可按 provider 排列多个 profile，指定账号或会话覆盖。共享基础库为 `~/.openclaw/state/openclaw.sqlite`，Agent 局部覆盖和路由状态在 `~/.openclaw/agents/<agentId>/agent/openclaw-agent.sqlite`。旧的 `auth-profiles.json`、`auth-state.json` 属于迁移场景。数据库存储本身不证明所有字段都已加密。
-4. **管理续期**。[OAuth manager](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/src/agents/auth-profiles/oauth-manager.ts)和[档案锁](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/src/agents/auth-profiles/oauth-profile-lock.ts)协调并发。按 expires 判断有效期，刷新后写回原持有者，共享档案不会复制到各 Agent 独立轮换。Codex CLI 仅能在限定条件下初始化空档案。已有本地授权失效应提示重新认证，避免多个程序争用同一 refresh token。Context Agent 可借用“一个授权只有一个刷新者”的原则，省去跨工具导入和账户轮换。
+1. **Model and route.** The [catalog](https://docs.openclaw.ai/providers) uses `provider/model`. [Provider plugins](https://docs.openclaw.ai/concepts/model-providers/control-ui-and-keys) handle login, discovery, request adaptation and quota checks. Custom [models.providers](https://docs.openclaw.ai/concepts/model-providers/custom-providers) entries specify base URL, API type, models and authentication. Identical names can route through different accounts, protocols or agent runtimes.
+2. **Inference library and runtime.** The repository's [@openclaw/ai manifest](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/packages/ai/package.json) and [ProviderModel and ProviderContext types](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/packages/ai/src/provider-types.ts) use openai, @anthropic-ai/sdk, @google/genai, TypeBox and Zod. Older Pi tutorials cannot establish that pi-ai owns all authentication. Native Codex, Claude CLI and Copilot SDK can control the entire turn, including tools and session lifecycle.
+3. **Credential ownership.** [OAuth documentation](https://docs.openclaw.ai/concepts/oauth) and [credential semantics](https://docs.openclaw.ai/auth-credential-semantics) distinguish API keys, tokens, renewable OAuth profiles and external CLIs. Order profiles per provider and override by account or session. Shared state lives in `~/.openclaw/state/openclaw.sqlite`. Agent overrides and routing state live in `~/.openclaw/agents/<agentId>/agent/openclaw-agent.sqlite`. Legacy `auth-profiles.json` and `auth-state.json` are migration inputs. Database storage alone says nothing about field encryption.
+4. **Renewal.** The [OAuth manager](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/src/agents/auth-profiles/oauth-manager.ts) and [profile locks](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/src/agents/auth-profiles/oauth-profile-lock.ts) coordinate concurrent access. Check expires and write refreshed credentials back to their original owner. Shared profiles avoid independent rotation by each agent. Codex CLI can initialize empty profiles only under limited conditions. Request reauthentication for expired local grants so clients never compete for one refresh token. Context Agent can adopt one refresher per grant and avoid cross-tool imports and account rotation.
 
-### 2.2 OpenAI 的四条路线
+### 2.2 Four OpenAI routes
 
-| 路线 | 认证、执行和计费 | 对本项目的含义 |
-|---|---|---|
-| OpenAI Platform | `OPENAI_API_KEY` 对应 API 项目，用 [Responses 或 Chat 的结构化输出](https://developers.openai.com/api/docs/guides/structured-outputs) | 独立 API 账单，优先支持 strict schema 的模型 |
-| OpenClaw 的 Codex 登录 | [OAuth 流程](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/extensions/openai/openai-chatgpt-oauth-flow.runtime.ts)生成 PKCE S256 与 state，经浏览器、回环回调或手工回传授权码换令牌，记录账号与有效期。另有[设备码入口](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/extensions/openai/openai-chatgpt-device-code.ts)。当前标准 ID 为 openai，旧 openai-codex 档案可迁移 | [OpenClaw 明示支持自己的 Codex 路线](https://docs.openclaw.ai/concepts/oauth)。未据此认定别的客户端可复制它的 client ID 或直连产品内部端点 |
-| Sign in with ChatGPT，简称 SIWC | [OpenClaw 认证对照](https://docs.openclaw.ai/providers/openai/authentication)区分应用授权与 Codex 登录。SIWC 给符合条件的客户端授权使用公开 Responses，受计划、工作区和模型权限限制 | P0 可选登录。无需运行 Codex，也不读取 ChatGPT 对话。收费或远程托管发行应按[官方入口](https://developers.openai.com/siwc/token-sharing-open-source)另行申请 |
-| 官方 Codex 运行时 | [OpenClaw 的路由规则](https://docs.openclaw.ai/providers/openai/runtimes)可让符合条件的官方端点使用原生 app-server，亦可显式选运行时。[app-server](https://developers.openai.com/codex/app-server)支持 stdio 双向 JSON-RPC、线程与事件。[codex exec](https://developers.openai.com/codex/noninteractive)默认可沿用 CLI 登录，适合一次性任务 | exec 是 Context Agent 可选的官方替代路径。不能把 OpenClaw 的原生运行时概括成每次 spawn exec。CLI 当前登录可能是 API key，不能保证扣订阅 |
+| Route | Authentication, execution and billing | Implications |
+| --- | --- | --- |
+| OpenAI Platform | `OPENAI_API_KEY` selects an API project. Use [structured output in Responses or Chat](https://developers.openai.com/api/docs/guides/structured-outputs) | Separate API billing. Prefer strict schema support |
+| OpenClaw Codex login | [OAuth](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/extensions/openai/openai-chatgpt-oauth-flow.runtime.ts) creates PKCE S256 and state. Browser authorization returns a code by loopback or manual handoff. Exchange it for tokens and record account and expiry. A [device code option](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/extensions/openai/openai-chatgpt-device-code.ts) exists. The current ID is openai. Legacy openai-codex profiles can migrate | [OpenClaw supports its own Codex route](https://docs.openclaw.ai/concepts/oauth). This grants other clients no implied right to copy its client ID or access internal product endpoints |
+| Sign in with ChatGPT (SIWC) | [Authentication comparison](https://docs.openclaw.ai/providers/openai/authentication) distinguishes app authorization from Codex login. Eligible clients receive public Responses access subject to plan, workspace and model permissions | Optional P0 login without running Codex or reading ChatGPT conversations. Paid or hosted distributions should [apply separately](https://developers.openai.com/siwc/token-sharing-open-source) |
+| Official Codex runtime | [Routing rules](https://docs.openclaw.ai/providers/openai/runtimes) allow native app-server for eligible official endpoints and explicit runtime selection. [app-server](https://developers.openai.com/codex/app-server) provides bidirectional stdio JSON-RPC, threads and events. [codex exec](https://developers.openai.com/codex/noninteractive) can reuse CLI login for one-shot work | exec is an official alternative for Context Agent. OpenClaw's native runtime need not spawn exec per turn. CLI login may use API billing |
 
-**SIWC 最小落地流程**。按 [OpenAI 官方开源客户端示例](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt)保存稳定安装标识 `ext_agent_host_id`，用系统浏览器和本机回调完成动态注册、state、nonce、PKCE 校验。请求离线权限与资源调用权限，核对实际授予的 `resource.invoke` 和 `chatgpt.tokens.use.direct`，按签发的 client ID、账号和工作区保存连接。仅登录身份不代表有推理权。使用[会话指南](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)续期与退出，发现模型后执行一次无敏感信息的验证。
+**Minimal SIWC flow.** Follow the [official open-source client example](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt). Persist a stable `ext_agent_host_id`. Use the system browser and local callback for dynamic registration, state, nonce and PKCE checks. Request offline and resource invocation access. Verify actual `resource.invoke` and `chatgpt.tokens.use.direct` grants. Store connections by issued client ID, account and workspace. Identity alone cannot authorize inference. Follow [session guidance](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) for renewal and logout. Discover models and run a nonsensitive check.
 
-[预览限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)直接影响实现。HTTP 请求必须 `store:false`、`stream:true`，input 用数组，指令走 instructions 或 developer。省略 background、temperature、max_output_tokens、previous_response_id 等不支持字段。后台排队放在本机，读取 SSE 到 response.completed，再校验内容。用本机超时和输出长度保护，无法保证硬性计费上限。不要自动改用付费 key。按[界面指南](https://developers.openai.com/siwc/ui-ux-guidelines)显示消耗来源和管理入口，后台运行另行明确开启。
+[Preview restrictions](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) require `store:false`, `stream:true`, array input and instructions in instructions or developer. Omit unsupported fields including background, temperature, max_output_tokens and previous_response_id. Queue locally, consume SSE through response.completed and validate the content. Local timeouts and output limits cannot guarantee a hard billing ceiling. Never switch automatically to a paid key. Follow [UI guidance](https://developers.openai.com/siwc/ui-ux-guidelines) for usage attribution and management controls. Require separate opt-in for background work.
 
-**CLI 取舍**。exec 的 `--json` 是事件流，业务 JSON 要用 `--output-schema` 并取最终消息。常驻 app-server 能摊薄进程启动成本，但要支持握手、取消、异常重启和线程隔离。两者都是 Agent，须隔离工作目录、禁止工具和外部 MCP、拒绝权限请求。不能可靠关闭副作用时不用于自动整理。
+**CLI tradeoffs.** exec `--json` emits events. Use `--output-schema` and extract the final message for application JSON. A persistent app-server amortizes startup but requires handshake, cancellation, restart recovery and thread isolation. Both runtimes are agents. Isolate working directories, disable tools and external MCP and deny permission requests. Exclude runtimes whose side effects cannot be reliably disabled from automatic curation.
 
-### 2.3 GitHub Copilot，先核对时间线
+### 2.3 GitHub Copilot timeline
 
-- **授权**。[GitHub Device Flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)与 [OpenClaw 登录实现](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/extensions/github-copilot/login.ts)一致，显示用户码和验证页，按 interval 轮询，处理 slow_down、拒绝、过期。得到 GitHub 用户令牌后仍要检查 Copilot 权益和组织策略。设备授权本身不授予任意推理接口访问权。
-- **旧换票与现状**。历史路径用 GitHub token 换短期 Copilot token，[社区 #12462](https://github.com/openclaw/openclaw/issues/12462)记录了换票 404。当前 [runtime-auth.ts](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/extensions/github-copilot/runtime-auth.ts)查询 `/copilot_internal/user`，验证权益和 API 域名，用 GitHub token 作为模型请求凭证。[默认存储](https://docs.openclaw.ai/providers/github-copilot)是受保护的本地密钥和档案中的 tokenRef，区分 github.com 与企业租户。不能把旧换票写成今天的必经步骤。
-- **可发布选择**。GitHub [明确支持 OpenCode](https://github.blog/changelog/2026-01-16-github-copilot-now-supports-opencode/)。对新客户端，应使用 [Copilot SDK 的认证选项](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate)，优先沿用用户本机 Copilot CLI 登录，也可使用自己的 OAuth 应用或符合权限要求的细粒度 PAT。按[用量事件](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing)显示 AI credits。SDK 的 BYOK 使用用户提供的模型商凭证，另计费。OpenClaw 也提供独立 [SDK 运行时](https://docs.openclaw.ai/plugins/copilot)。第三方代理增加信任边界，不能改变上游授权。
+- **Authorization.** [GitHub Device Flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) and [OpenClaw login](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/extensions/github-copilot/login.ts) display the user code and verification page, poll at interval and handle slow_down, denial and expiry. After obtaining a GitHub user token, check Copilot entitlement and organization policy. Device authorization alone cannot authorize arbitrary inference endpoints.
+- **Token exchange history.** The old path exchanged GitHub tokens for short-lived Copilot tokens. [Issue #12462](https://github.com/openclaw/openclaw/issues/12462) records a 404. Current [runtime-auth.ts](https://github.com/openclaw/openclaw/blob/8e89e1781e1c5463a990d3d5434e222c0132f6ce/extensions/github-copilot/runtime-auth.ts) queries `/copilot_internal/user`, validates entitlement and API domain and uses the GitHub token for model requests. [Default storage](https://docs.openclaw.ai/providers/github-copilot) combines a protected local secret and profile tokenRef, separating github.com from enterprise tenants. The earlier exchange is no longer universally required.
+- **Distribution.** GitHub [explicitly supports OpenCode](https://github.blog/changelog/2026-01-16-github-copilot-now-supports-opencode/). New clients should use [Copilot SDK authentication](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate), ideally existing local Copilot CLI login. Alternatives include an owned OAuth app or a fine-grained PAT with appropriate permissions. Display AI credits from [usage events](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing). SDK BYOK bills the user's model provider separately. OpenClaw also offers an [SDK runtime](https://docs.openclaw.ai/plugins/copilot). Third-party proxies introduce another trust boundary while upstream permissions still apply.
 
-### 2.4 Google，区分订阅权益、开发者抵扣和产品登录
+### 2.4 Google subscriptions, developer credits and product login
 
-- [Google 官方公告](https://github.com/google-gemini/gemini-cli/discussions/28017)与 [Gemini CLI 仓库](https://github.com/google-gemini/gemini-cli)说明，2026-06-18 起个人免费及 Google AI Pro / Ultra 的 Gemini CLI 消费者登录服务迁往 Antigravity CLI。企业授权、API key、Vertex 项目应各自核验。[OpenClaw](https://docs.openclaw.ai/providers/google)不再开放新的 Gemini CLI 或 Antigravity OAuth 设置，保留部分有效旧档案，显式配置的 Gemini CLI 可用 stream-json 执行。旧档案能读不代表消费者权益尚存。
-- **Pro 用户仍有正规路径**。[Developer Program 权益](https://developers.google.com/profile/help/benefits?hl=en)列出 AI Pro 每月 10 美元的开发者抵扣，Ultra 按档次另计。先在[权益页](https://me.developers.google.com/)领取并关联 Cloud Billing，再使用对应项目的 Gemini API key 或云身份。[预付账户](https://developers.google.com/profile/help/faq)可能需先充值并保持正余额。核对项目、SKU 与到期日，额度用尽可能产生费用。不要把消费端点数按比例换算成 API tokens。
-- **免费层**。从 AI Studio 获取 `GEMINI_API_KEY`，使用[官方兼容入口](https://ai.google.dev/gemini-api/docs/openai) `https://generativelanguage.googleapis.com/v1beta/openai/`。按[模型价格表](https://ai.google.dev/gemini-api/docs/pricing)和项目配额判断可用性。[附加条款](https://ai.google.dev/gemini-api/terms)对未付费服务有内容改进、人工审阅和不得提交个人、机密或敏感信息的要求，欧洲经济区、瑞士、英国等有不同数据规则。缺少适用依据时按严格规则处理。
-- **Antigravity**。[服务条款](https://antigravity.google/terms)允许通过支持的接口使用原版运行时，包括 headless、ACP、子 Agent，同时禁止把 OAuth 权益搬到外部、修改绕过运行时、充当外部推理代理。Context Agent 需要的是可替换的纯模型调用，故不将它包装成 ModelProvider。读取本机已有会话与取得推理授权是两件事。
+- The [Google announcement](https://github.com/google-gemini/gemini-cli/discussions/28017) and [Gemini CLI repository](https://github.com/google-gemini/gemini-cli) describe migration of consumer Gemini CLI login for individual free and Google AI Pro/Ultra accounts to Antigravity CLI from 2026-06-18. Verify enterprise grants, API keys and Vertex projects separately. [OpenClaw](https://docs.openclaw.ai/providers/google) closed new Gemini CLI and Antigravity OAuth setup, retains some valid legacy profiles and can run explicitly configured Gemini CLI via stream-json. Readable profiles alone cannot confirm continuing consumer benefits.
+- **Pro credits.** [Developer Program benefits](https://developers.google.com/profile/help/benefits?hl=en) list $10 monthly for AI Pro. Ultra amounts vary by tier. Claim on the [benefits page](https://me.developers.google.com/), link Cloud Billing and use the corresponding project's Gemini API key or cloud identity. [Prepaid accounts](https://developers.google.com/profile/help/faq) may require funding and a positive balance. Verify project, SKU and expiry. Overages may cost money. Avoid converting consumer points proportionally into API tokens.
+- **Free tier.** Obtain `GEMINI_API_KEY` from AI Studio and use the [official compatible endpoint](https://ai.google.dev/gemini-api/docs/openai) `https://generativelanguage.googleapis.com/v1beta/openai/`. Check [model pricing](https://ai.google.dev/gemini-api/docs/pricing) and project quotas. [Additional terms](https://ai.google.dev/gemini-api/terms) cover content improvement and human review for unpaid services and prohibit personal, confidential or sensitive submissions. Data rules differ in the EEA, Switzerland, UK and elsewhere. Apply stricter rules when applicability is uncertain.
+- **Antigravity.** [Terms](https://antigravity.google/terms) allow the original runtime through supported interfaces including headless, ACP and subagents. They prohibit exporting OAuth benefits, modifying or bypassing the runtime and acting as an external inference proxy. Context Agent needs interchangeable model calls, so exclude this runtime from ModelProvider. Reading local sessions confers no inference authorization.
 
-### 2.5 Anthropic，计费公告与第三方授权分别看
+### 2.5 Anthropic billing and third-party authorization
 
-1. [Claude Code 合规页](https://code.claude.com/docs/en/legal-and-compliance)禁止第三方提供自己的 Claude.ai 登录或代用户用个人套餐凭证转发请求。不要导入 Claude Code OAuth、setup-token、浏览器会话或部署订阅转 API 代理。原版 Claude Code 有独立许可条件，包括遵守商业条款、保留原版和内置登录选择、最终用户自行认证与承担费用。详见[商业条款](https://www.anthropic.com/legal/commercial-terms)。
-2. [2026-06-15 与 10-07 更新](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)说明原定 SDK 用量调整暂停，用户以套餐登录时 Claude Agent SDK 和 `claude -p` 仍消耗套餐限额。该计费说明没有授予复制 OAuth 的权限。[OpenClaw](https://docs.openclaw.ai/providers/anthropic)可调用同机原版 Claude CLI。对本项目，只有满足原版使用条件且能隔离副作用时才考虑作为独立执行选项。
-3. **优先领取 API 抵扣**。符合资格的 Max、Ultra、Team 用户或团队所有者在 Billing 关联 Console 组织，使用该组织的 `ANTHROPIC_API_KEY` 调用 Messages。按[权益规则](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans)检查七天资格、组织共享、周期过期与超额付费。不要向 Pro 用户承诺同等待遇。[Linked billing 测试版](https://support.claude.com/en/articles/18467148-use-your-claude-platform-account-in-a-third-party-app)允许部分应用免交用户 key，实际上在应用组织执行，用户组织的保留和访问策略不会自动跟随。未核实通用自助接入资格。
-4. **执法证据**。[社区 #559](https://github.com/openclaw/openclaw/issues/559)记录外部使用 Claude Code OAuth 被拒，[#46262](https://github.com/anthropics/claude-code/issues/46262)报告同一 CLI 在其他环境可用而由 Gateway 启动出现 402。[账号事件 #110379](https://github.com/anthropics/claude-code/issues/110379)是组织停用报告，无法证明由某种客户端导致。官方保留无预告执行限制的权利。请求被拒、额度耗尽、组织停用、个人封号应分别记录，未找到可靠封号率。
+1. [Claude Code compliance](https://code.claude.com/docs/en/legal-and-compliance) prohibits third parties from offering their own Claude.ai login or forwarding requests with users' personal plan credentials. Never import Claude Code OAuth, setup-token or browser sessions or deploy subscription-to-API proxies. Original Claude Code has separate conditions, including compliance with [commercial terms](https://www.anthropic.com/legal/commercial-terms), preserving the original software and built-in login options, and having users authenticate and pay directly.
+2. [June 15 and October 7, 2026 updates](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) paused planned SDK usage changes. With plan login, Claude Agent SDK and `claude -p` still consume plan limits. Billing guidance grants no right to copy OAuth credentials. [OpenClaw](https://docs.openclaw.ai/providers/anthropic) can call the original local Claude CLI. Consider it only as a separate execution option under original-runtime conditions with reliable side-effect isolation.
+3. **Prefer API credits.** Eligible Max, Ultra and Team users or team owners link a Console organization in Billing and call Messages with that organization's `ANTHROPIC_API_KEY`. Check [benefit rules](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans) for seven-day eligibility, shared organization usage, cycle expiry and overages. Avoid promising equivalent Pro benefits. [Linked billing beta](https://support.claude.com/en/articles/18467148-use-your-claude-platform-account-in-a-third-party-app) lets some apps avoid collecting user keys. Execution occurs in the app organization. User organization retention and access policies do not automatically transfer. General self-service eligibility remains unverified.
+4. **Enforcement evidence.** [Issue #559](https://github.com/openclaw/openclaw/issues/559) records rejected external Claude Code OAuth use. [#46262](https://github.com/anthropics/claude-code/issues/46262) reports a 402 when Gateway started a CLI that worked elsewhere. [#110379](https://github.com/anthropics/claude-code/issues/110379) describes organization deactivation without establishing client causation. Official restrictions may be enforced without notice. Track rejected requests, exhausted quota, organization deactivation and individual suspension separately. No reliable suspension rate was found.
 
-### 2.6 国内平台与聚合服务
+### 2.6 Chinese providers and aggregators
 
-| 账户 | OpenClaw 怎么接 | 厂商边界与可行替代 |
-|---|---|---|
-| OpenRouter | [openrouter](https://docs.openclaw.ai/providers/openrouter) 接 API key，模型名还带上游厂商前缀 | [官方 PKCE](https://openrouter.ai/docs/use-cases/oauth-pkce)可以通过浏览器授权换取用户控制的 API key，后续按 key 保管。[免费模型与 BYOK](https://openrouter.ai/support/)有各自费率、限制。固定模型、允许的上游与数据策略，避免随机免费路由改变 schema 能力 |
-| DeepSeek | [deepseek](https://docs.openclaw.ai/providers/deepseek) 走 API key | [JSON Output](https://api-docs.deepseek.com/guides/json_mode)需明确提示 JSON 与示例，可能只返回空格，即便 finish_reason 为 stop。不要把网页免费账户当 API 余额 |
-| 智谱国内与 Z.AI 国际 | [zai](https://docs.openclaw.ai/providers/zai)区分地区和通用、Coding 路由 | [国际站 FAQ](https://docs.z.ai/devpack/faq)限定受支持工具、专用路径和模型。国内[官方配置助手](https://docs.bigmodel.cn/cn/coding-plan/extension/coding-tool-helper)列出工具，未据此确认自研后台资格。两站分开判断，使用各自标准开放平台 key |
-| MiniMax | [minimax 与 minimax-portal](https://docs.openclaw.ai/providers/minimax)分别为 key 与 OAuth。中国和海外发行区分别续期 | [Token Plan](https://platform.minimax.io/subscribe/token-plan)定位个人交互并推荐生产使用按量服务。[M Plan](https://platform.minimax.io/subscribe/coding-plan)支持多种工具。未核实该项目无人值守使用或复用其 OAuth 客户端的授权。按区选标准 API |
-| Moonshot 与 Kimi Code | [Moonshot 和 Kimi Coding](https://docs.openclaw.ai/providers/moonshot)分开配置 | [会员说明](https://www.kimi.com/en/help/kimi-code/membership-guide)允许在第三方开发工具填 key，但[社区规范](https://www.kimi.com/en/help/kimi-code/community-guidelines)明确限个人交互。后台用开放平台 |
-| 阿里云百炼 | [Qwen Cloud 插件](https://docs.openclaw.ai/providers/qwen)有 Standard、Coding 与独立 qwen-token-plan，需显式确认地区和 URL | [Coding Plan](https://help.aliyun.com/zh/model-studio/coding-plan-faq)与[Token Plan](https://help.aliyun.com/zh/model-studio/token-plan-faq)均限制自动化和自定义应用后端。选标准 DashScope，核实模型的试用额度 |
-| 火山方舟 | [volcengine 与 volcengine-plan](https://docs.openclaw.ai/providers/volcengine)分通用与套餐 | [Coding Plan](https://docs.volcengine.com/docs/ark/coding-plan-personal-plan-overview?lang=zh)与[Agent Plan](https://docs.volcengine.com/docs/ark/agent-plan-personal-plan-overview?lang=zh)对文本 API 使用有限制并明确提示停用或封禁风险。选通用推理端点和已开通的模型或接入点 |
-| OpenCode Zen / Go | [OpenClaw 文档](https://docs.openclaw.ai/providers/opencode)中为 opencode 与 opencode-go，均支持 OPENCODE_API_KEY，Go 另需权益 | 按[Console Inference](https://opencode.ai/docs/console/api/inference)匹配具体模型的 API 家族。普通根路径为 /inference，Go 为 /inference/go。避免把历史 /zen 别名当唯一出口。[Go](https://opencode.ai/docs/console/go)公开允许应用直接调用，核对工作区隐私、额度与超额配置 |
+| Account | OpenClaw integration | Provider limits and alternatives |
+| --- | --- | --- |
+| OpenRouter | [openrouter](https://docs.openclaw.ai/providers/openrouter) uses an API key and upstream-prefixed model names | [Official PKCE](https://openrouter.ai/docs/use-cases/oauth-pkce) exchanges browser authorization for a user-controlled API key. Store it as a key. [Free models and BYOK](https://openrouter.ai/support/) have distinct rates and limits. Pin model, allowed upstreams and data policies so random free routing cannot change schema support |
+| DeepSeek | [deepseek](https://docs.openclaw.ai/providers/deepseek) uses an API key | [JSON Output](https://api-docs.deepseek.com/guides/json_mode) requires explicit JSON instructions and an example. Whitespace-only responses can occur even with finish_reason stop. Free web access implies no API balance |
+| Zhipu (China) and Z.AI (international) | [zai](https://docs.openclaw.ai/providers/zai) separates regions and general versus Coding routes | The [international FAQ](https://docs.z.ai/devpack/faq) restricts supported tools, paths and models. The [Chinese configuration assistant](https://docs.bigmodel.cn/cn/coding-plan/extension/coding-tool-helper) lists tools without establishing custom background eligibility. Assess separately and use each region's standard platform key |
+| MiniMax | [minimax and minimax-portal](https://docs.openclaw.ai/providers/minimax) use keys and OAuth respectively. China and overseas issuers renew separately | [Token Plan](https://platform.minimax.io/subscribe/token-plan) targets personal interaction and recommends metered production use. [M Plan](https://platform.minimax.io/subscribe/coding-plan) supports multiple tools. Unattended use and OAuth client reuse remain unverified. Select regional standard APIs |
+| Moonshot and Kimi Code | [Moonshot and Kimi Coding](https://docs.openclaw.ai/providers/moonshot) use separate configurations | [Membership guidance](https://www.kimi.com/en/help/kimi-code/membership-guide) permits key entry in third-party development tools. [Community rules](https://www.kimi.com/en/help/kimi-code/community-guidelines) restrict use to personal interaction. Use the developer platform for background work |
+| Alibaba Cloud Model Studio | [Qwen Cloud plugin](https://docs.openclaw.ai/providers/qwen) separates Standard, Coding and qwen-token-plan. Confirm region and URL | [Coding Plan](https://help.aliyun.com/zh/model-studio/coding-plan-faq) and [Token Plan](https://help.aliyun.com/zh/model-studio/token-plan-faq) restrict automation and custom backends. Use standard DashScope and verify trial allowances per model |
+| Volcengine Ark | [volcengine and volcengine-plan](https://docs.openclaw.ai/providers/volcengine) separate general and plan access | [Coding Plan](https://docs.volcengine.com/docs/ark/coding-plan-personal-plan-overview?lang=zh) and [Agent Plan](https://docs.volcengine.com/docs/ark/agent-plan-personal-plan-overview?lang=zh) restrict text API use and explicitly warn about suspension or bans. Use general inference with an enabled model or endpoint |
+| OpenCode Zen / Go | [OpenClaw documentation](https://docs.openclaw.ai/providers/opencode) lists opencode and opencode-go with OPENCODE_API_KEY. Go also requires entitlement | Match model API families using [Console Inference](https://opencode.ai/docs/console/api/inference). Standard paths start at /inference and Go at /inference/go. Avoid relying exclusively on legacy /zen aliases. [Go](https://opencode.ai/docs/console/go) explicitly permits direct app calls. Check workspace privacy, quota and overages |
 
-其他主流渠道可按[官方插件目录](https://docs.openclaw.ai/concepts/model-providers/official-provider-plugins)归类。Groq、Mistral、xAI、Cerebras 等优先验证兼容 API，Cloudflare AI Gateway、Vercel AI Gateway、LiteLLM、企业代理按网关身份接入。网关账户、上游 BYOK 与推理计费主体分别展示。不能仅凭兼容协议就推断支持同一参数、留存策略或免费配额。
+Classify other routes using the [official plugin catalog](https://docs.openclaw.ai/concepts/model-providers/official-provider-plugins). Test compatible APIs first for Groq, Mistral, xAI and Cerebras. Treat Cloudflare AI Gateway, Vercel AI Gateway, LiteLLM and enterprise proxies as gateways. Display gateway account, upstream BYOK and inference payer separately. Protocol compatibility alone cannot establish parameter support, retention or free allowances.
 
-**防止套餐透支**。[Go 的 Use balance 设置](https://opencode.ai/docs/console/go)允许达到套餐限额后继续扣工作区余额，Go Teams 初始开启。只想消费套餐时，先在控制台关闭该选项，再绑定 Go 路由。仅在本地禁止切换 provider 无法阻止服务端自动扣款。其他平台也应先核对组织级预算和自动充值。
+**Prevent overages.** [Go's Use balance setting](https://opencode.ai/docs/console/go) can charge the workspace balance after plan limits and starts enabled for Go Teams. For plan-only use, disable it in Console before connecting Go. Local provider pinning cannot prevent server-side charges. Check organization budgets and automatic top-ups elsewhere too.
 
-**标准 API 核对入口**。可从[方舟通用协议说明](https://docs.volcengine.com/docs/ark/ai-tools-other-tools?lang=zh)、[百炼 OpenAI 兼容说明](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、[Kimi 开放平台项目控制台](https://platform.kimi.com/console)确认地址或限额。预设中将地区、标准服务与订阅服务分开，尤其避免自动探测时先将通用令牌发往套餐地址。
+**Standard APIs.** Check addresses and limits in the [Ark protocol reference](https://docs.volcengine.com/docs/ark/ai-tools-other-tools?lang=zh), [Model Studio OpenAI compatibility guide](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope) and [Kimi project console](https://platform.kimi.com/console). Separate regions, standard services and subscriptions in presets. Never send a general token to a plan endpoint during discovery.
 
-### 2.7 云身份和本地端点
+### 2.7 Cloud identities and local endpoints
 
-| 后端 | 认证与工程入口 | 关键差异 |
-|---|---|---|
-| AWS Bedrock | [OpenClaw](https://docs.openclaw.ai/providers/bedrock)使用 AWS SDK 凭证链与 Converse Stream。可接本机 profile、SSO、角色。AWS 也有[兼容 Chat API](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html)，支持相应模型的 Bedrock API key 或 SigV4 | 先查区域、模型授权、推理配置和 IAM，兼容面以外才引入 Converse |
-| Google Vertex AI | [官方兼容接口](https://cloud.google.com/vertex-ai/generative-ai/docs/start/openai)用项目、区域、ADC 获取短期访问令牌 | 用户本机 ADC 或工作负载身份自动续期。不要复制 gcloud 一次性令牌，勿误用 AI Studio key |
-| Azure OpenAI / Foundry | [端点说明](https://learn.microsoft.com/en-us/azure/ai-studio/ai-services/concepts/endpoints)与[模型路由](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses-model-routing)。OpenAI v1 兼容部署用资源 key 或 Entra ID | 选择资源所在租户、具体端点和部署名。Entra 权限、通用 Foundry 模型和 Azure OpenAI 可支持不同协议 |
-| Ollama | [OpenClaw](https://docs.openclaw.ai/providers/ollama)优先本地 11434 的 /api/chat，原生 [format 可传 schema](https://docs.ollama.com/capabilities/structured-outputs) | 本项目无工具调用，可先测试 [OpenAI 兼容 /v1](https://docs.ollama.com/api/openai-compatibility)。若能力不足再加原生适配，禁止默认选择云模型 |
-| LM Studio | [OpenClaw](https://docs.openclaw.ai/providers/lmstudio)可使用本机 1234/v1 和可选服务令牌。[官方结构化输出](https://lmstudio.ai/docs/developer/openai-compat/structured-output)支持 response_format | 检查已加载模型与实际上下文，冷加载单独测 |
-| llama.cpp / vLLM | [OpenClaw 自定义与本地插件](https://docs.openclaw.ai/concepts/model-providers/custom-providers)、[llama-server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)、[vLLM](https://docs.vllm.ai/en/latest/features/structured_outputs/)均有可用路径 | 按服务版本验证 schema、模板、上下文和解码后端。远程 GPU 端点需单独授权。无外部 token 费仍有硬件、电费和模型许可成本 |
+| Backend | Authentication and integration | Key differences |
+| --- | --- | --- |
+| AWS Bedrock | [OpenClaw](https://docs.openclaw.ai/providers/bedrock) uses the AWS SDK credential chain and Converse Stream, including local profiles, SSO and roles. The [compatible Chat API](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html) accepts Bedrock API keys or SigV4 for supported models | Check region, model authorization, inference configuration and IAM. Add Converse only for gaps |
+| Google Vertex AI | The [compatible API](https://cloud.google.com/vertex-ai/generative-ai/docs/start/openai) uses project, region and ADC for short-lived access tokens | Renew via local ADC or workload identity. Avoid one-time gcloud token copies and AI Studio keys |
+| Azure OpenAI / Foundry | [Endpoints](https://learn.microsoft.com/en-us/azure/ai-studio/ai-services/concepts/endpoints) and [model routing](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses-model-routing). OpenAI v1 deployments use resource keys or Entra ID | Specify tenant, endpoint and deployment. Check Entra permissions and protocol differences between general Foundry models and Azure OpenAI |
+| Ollama | [OpenClaw](https://docs.openclaw.ai/providers/ollama) prefers local /api/chat on port 11434. Native [format accepts a schema](https://docs.ollama.com/capabilities/structured-outputs) | This proposal needs no tool calls. Test [OpenAI-compatible /v1](https://docs.ollama.com/api/openai-compatibility) first and add native support only for missing capabilities. Never default to cloud models |
+| LM Studio | [OpenClaw](https://docs.openclaw.ai/providers/lmstudio) supports local port 1234 with /v1 and an optional server token. [Structured output](https://lmstudio.ai/docs/developer/openai-compat/structured-output) supports response_format | Check loaded models and effective context. Measure cold loads separately |
+| llama.cpp / vLLM | See [OpenClaw custom and local plugins](https://docs.openclaw.ai/concepts/model-providers/custom-providers), [llama-server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) and [vLLM](https://docs.vllm.ai/en/latest/features/structured_outputs/) | Verify schema, template, context and decoder per version. Authorize remote GPUs separately. Hardware, electricity and model licensing costs remain even without token fees |
 
-## 3. OpenCode 与其他开源 Agent 的启发
+## 3. Lessons from OpenCode and other open-source agents
 
-- **先连接再选模型**。[OpenCode Providers](https://opencode.ai/docs/providers)用 models.dev 提供初始目录，通过 `/connect` 和 `/models` 分离登录与选择。当前 [插件注册](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/plugin/provider.ts)、[核心依赖](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/package.json)、[连接类型](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/integration/connection.ts)和[SQLite 凭证表](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/credential/sql.ts)显示 @opencode/ai、AI SDK 接口、环境变量连接与保存的凭证可以共存。不要把读取其他版本的 auth.json 作为产品接口。
-- **按账户发现能力**。[ChatGPT 插件](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/plugin/provider/chatgpt.ts)支持动态注册、按 client ID 缓存以及过期重连，文档将旧 Codex 登录标为 legacy。[Copilot 插件](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/plugin/provider/github-copilot.ts)使用设备授权、权益检查、企业域名及按路由选择的 session_token。不能与所有模型固定走一次旧换票画等号。[Claude Agent](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/plugin/provider/claude-agent/index.ts)交给本机 Claude Code 运行。值得借鉴的是换账号立即重建可选列表。
-- **免费与付费分组**。[OpenCode 模型说明](https://opencode.ai/docs/models)和 [Console API](https://opencode.ai/docs/console/api/inference)允许区分模型价格、实际扣款与套餐覆盖。推荐在界面展示“免费模型 / 套餐额度 / 按量计费 / 未知”，未知不显示零元。可复用已有 Console key，不强制向 Context Agent 注册。
-- **复用宿主**。[Cline 的 VS Code 适配](https://github.com/cline/cline/blob/main/apps/vscode/src/sdk/vscode-lm/README.md)复用 [VS Code Language Model API](https://code.visualstudio.com/api/extension-guides/ai/language-model)，由用户主动操作触发授权与模型选择，省去手填密钥。适合未来编辑器内的手动整理，独立后台服务无法假设编辑器一直在线或已同意。
-- **社区实测的限度**。[OpenClaw #8366](https://github.com/openclaw/openclaw/issues/8366)报告部分 Copilot Chat 路由可用、另一模型出现 421。[#67295](https://github.com/openclaw/openclaw/issues/67295)报告修正错误 base URL 后恢复。两例支持将账号、实际端点、模型、协议作为一组验证，均非当前厂商准入证明。
+- **Connect before choosing models.** [OpenCode Providers](https://opencode.ai/docs/providers) starts with models.dev and separates `/connect` from `/models`. [Plugin registration](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/plugin/provider.ts), [core dependencies](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/package.json), [connection types](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/integration/connection.ts) and [SQLite credential tables](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/credential/sql.ts) show @opencode/ai, AI SDK interfaces, environment connections and saved credentials can coexist. Avoid treating another version's auth.json as a product interface.
+- **Discover capabilities per account.** The [ChatGPT plugin](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/plugin/provider/chatgpt.ts) supports dynamic registration, client ID caching and reconnection after expiry. Documentation marks older Codex login as legacy. The [Copilot plugin](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/plugin/provider/github-copilot.ts) uses device authorization, entitlement checks, enterprise domains and route-specific session_token selection. A single legacy exchange cannot describe every model. [Claude Agent](https://github.com/anomalyco/opencode/blob/6eb263ba964d0a41449538d5d3fc94cb24b62990/packages/core/src/plugin/provider/claude-agent/index.ts) delegates to local Claude Code. Rebuild model choices immediately after account changes.
+- **Separate free and paid usage.** [OpenCode model guidance](https://opencode.ai/docs/models) and [Console API](https://opencode.ai/docs/console/api/inference) distinguish list pricing, actual charges and plan coverage. Display free, plan allowance, metered or unknown. Never display unknown as zero. Allow existing Console keys without requiring Context Agent registration.
+- **Reuse the host.** [Cline's VS Code integration](https://github.com/cline/cline/blob/main/apps/vscode/src/sdk/vscode-lm/README.md) uses the [VS Code Language Model API](https://code.visualstudio.com/api/extension-guides/ai/language-model). User actions trigger authorization and selection without manual key entry. This suits future manual editor curation. An independent background service cannot assume an active editor or prior consent.
+- **Interpret community reports narrowly.** [OpenClaw #8366](https://github.com/openclaw/openclaw/issues/8366) reports successful Copilot Chat routes and a 421 for another model. [#67295](https://github.com/openclaw/openclaw/issues/67295) reports recovery after correcting a base URL. Test account, actual endpoint, model and protocol together. Neither case establishes current vendor approval.
 
-## 4. 通道横向评估
+## 4. Route comparison
 
-**合作**指以独立应用身份接入是否需另获厂商准入。否表示有自助入口或仅做本地配置，注册应用、付费、接受条款、管理员许可仍可能必要。是＊表示缺少覆盖本用途的公开授权，发布前需书面确认，不能据此推断存在可购买的合作方案。禁用路径即使技术上简单也不实施。
+**Approval** means additional vendor admission for an independent app. No indicates self-service or local setup. Registration, fees, terms and administrator consent may still apply. Yes* indicates insufficient public authorization for this use. Seek written confirmation before release. A purchasable partnership may not exist. Exclude disabled routes regardless of implementation effort.
 
-**风险**按目标用途评估。🟢 有公开支持或标准接口，适用条件满足后可推荐。🟡 存在授权、隐私、能力或接口稳定性问题，仅在用途允许且用户知情时选择。🔴 明令限制、已停用且有绕过风险或高风险凭证滥用。**适配**同时考虑后台使用资格、4K–12K 输入、结构化输出与整次完成延迟。复杂度为共享基础设施后的 Node.js / TS 增量估算。
+**Risk** reflects unattended use. 🟢 indicates public support or a standard interface once conditions are met. 🟡 indicates authorization, privacy, capability or stability concerns and requires permitted use and informed selection. 🔴 indicates explicit restrictions, risky workarounds for retired access or serious credential misuse. **Fit** considers unattended eligibility, 4K–12K input, structured output and total latency. TS estimates incremental Node.js/TypeScript effort after shared infrastructure.
 
-| 通道 | 接入机制 | 合作 | 风险与依据 | 适配度与瓶颈 | TS | 决策 |
-|---|---|---|---|---|---|---|
-| OpenAI Platform | API key · Responses | 否 | 🟢 项目账单 | 高，严格 schema | 低 | P0 |
-| ChatGPT SIWC 开源本机 | OAuth PKCE · Responses | 否 | 🟢 用户明确授予用量 | 高，流式预览限制需适配 | 中 | P0 |
-| ChatGPT 收费或托管分发 | SIWC 申请 | 是 | 🟡 需确认准入 | 待批 | 高 | 暂缓 |
-| 沿用其他客户端的 Codex OAuth | PKCE 或设备码、产品端点 | 是＊ | 🟡 无通用复刻授权 | 低，内部接口变化 | 高 | 不做 |
-| Codex exec | 官方 CLI 托管 | 否 | 🟢 复用自身登录 | 中，schema 好，冷启动 | 中 | P1 |
-| Codex app-server | 官方 CLI · stdio RPC | 否 | 🟢 官方运行时 | 中，常驻、会话管理 | 高 | P1 按需 |
-| Copilot CLI / SDK | 官方托管或自有 OAuth / PAT | 否 | 🟢 席位与组织策略 | 中，Agent 事件和额度 | 高 | P1 |
-| Copilot 内部直连或旧换票 | Device Flow 加内部接口 | 是＊ | 🟡 兼容性与客户端授权 | 低，租户和模型路由复杂 | 高 | 不做 |
-| VS Code 宿主模型 | 编辑器授权 | 否 | 🟢 用户主动授权 | 低，宿主依赖 | 中 | 仅手动 |
-| Gemini API 付费 | API key · Chat | 否 | 🟢 官方兼容 | 高，验证 schema 子集 | 低 | P0 |
-| Gemini API 免费 | API key · Chat | 否 | 🟡 数据用途、限额 | 中，仅适用数据 | 低 | P0 自选 |
-| Google AI Pro / Ultra 开发者抵扣 | 领取后项目 key / ADC | 否 | 🟢 指定账单与 SKU | 高，留意超额 | 低 | P0 提示 |
-| Gemini CLI 有效企业或开发身份 | 官方 CLI 托管 | 否 | 🟢 限适用账户 | 低，进程开销 | 中 | 提示 |
-| Gemini CLI 旧个人登录 | Google OAuth | 否 | 🟡 通道已退役 | 无，无法恢复权益 | 高 | 不做 |
-| Antigravity 原版子 Agent | 官方 CLI / ACP | 否 | 🟢 限获准运行时用途 | 低，不能作推理代理 | 高 | 仅提示 |
-| Antigravity 外借 OAuth 或代理 | 导入令牌或包装推理 | 是＊ | 🔴 条款明禁 | 无 | 高 | 禁用 |
-| Claude API 与套餐月度抵扣 | API key · Messages | 否 | 🟢 组织直接计费 | 高，选支持 schema 的模型 | 低 | P0 |
-| Claude Code 原版 | 官方 CLI 托管 | 否 | 🟢 须满足原版和商业条款 | 中，启动与权限隔离 | 中 | P1 评审 |
-| Claude linked billing | 官方账单关联 | 是＊ | 🟡 测试版、策略不继承 | 低，服务端要求 | 高 | 暂缓 |
-| Claude OAuth、setup-token 转 API | 第三方导入或代理 | 是＊ | 🔴 禁止代用 | 无 | 高 | 禁用 |
-| OpenRouter 付费与 BYOK | API key · Chat | 否 | 🟢 明确上游与费用 | 高，固定兼容模型 | 低 | P0 |
-| OpenRouter 浏览器领 key | OAuth PKCE | 否 | 🟢 官方密钥授权 | 高，减少粘贴 | 中 | P1 |
-| OpenRouter 免费模型 | API key · :free | 否 | 🟡 上游与限速 | 中，稳定性待测 | 低 | P0 自选 |
-| OpenCode Zen / Console | API key · 按模型选协议 | 否 | 🟢 公开推理 API | 高，核对模型家族 | 低 | P0 |
-| OpenCode 免费模型 | Console Chat | 否 | 🟡 供应、数据策略 | 中，避免自动切费 | 低 | P0 自选 |
-| OpenCode Go | 套餐 key · Go 路径 | 否 | 🟢 明示应用可调用 | 高，核对超额设置 | 低 | P0 |
-| DeepSeek 开放平台 | API key · Chat | 否 | 🟢 官方 API | 中，空白与 JSON 校验 | 低 | P0 |
-| GLM 国内 / Z.AI 标准 | API key · Chat | 否 | 🟢 分区按量 | 中，测 schema | 低 | P0 |
-| Z.AI 国际 Coding Plan | 套餐 key | 是＊ | 🔴 限支持产品，未确认本项目 | 无 | 低 | 禁用 |
-| 智谱国内 Coding Plan | 套餐 key | 是＊ | 🟡 未证实后台资格 | 低 | 低 | 仅提示 |
-| MiniMax 标准 | API key · Messages / Chat | 否 | 🟢 按量账户 | 中，检查推理块 | 低 | P0 |
-| MiniMax Token / M Plan | 套餐 key 或门户 OAuth | 是＊ | 🟡 交互定位、地区差异 | 低，无法确认后台范围 | 中 | 仅提示 |
-| Moonshot 开放平台 | API key · Chat | 否 | 🟢 通用 API | 中，按模型测试 | 低 | P0 |
-| Kimi Code | 会员 key | 是＊ | 🔴 仅交互 | 无 | 低 | 禁用 |
-| 百炼 Standard | API key · Chat | 否 | 🟢 分区平台额度 | 高，核验具体模型 | 低 | P0 |
-| 百炼 Coding / Token Plan | 套餐 key | 是＊ | 🔴 禁后台自动化 | 无 | 低 | 禁用 |
-| 火山方舟通用 | API key · Chat | 否 | 🟢 通用接入点 | 高，部署名与能力 | 低 | P0 |
-| 方舟 Coding / Agent Plan 文本 | 专用 key | 是＊ | 🔴 限定工具和 API 使用 | 无 | 低 | 禁用 |
-| Groq、Mistral、xAI 等 | 兼容 API key | 否 | 🟢 官方支持的兼容面 | 中，按模型选择 | 低 | P0 通用 |
-| 企业代理或聚合网关 | 组织 key · 兼容 HTTP | 否 | 🟢 须经组织许可 | 高，核对转发边界 | 低 | P0 通用 |
-| Bedrock | 兼容 key 或 IAM / SigV4 | 否 | 🟢 组织云权限 | 中，模型覆盖、签名 | 高 | P1 身份 |
-| Vertex AI | ADC · 短期 OAuth | 否 | 🟢 项目 IAM | 高，需续期 | 中 | P1 身份 |
-| Azure OpenAI / Foundry | API key 或 Entra ID | 否 | 🟢 资源授权 | 高，部署级验证 | 中 | P0 key / P1 身份 |
-| Ollama | 本地 HTTP | 否 | 🟢 仅本地权重 | 中，显存与窗口 | 低 | P0 |
-| LM Studio | 本地 HTTP / token | 否 | 🟢 仅本地服务 | 高，支持 schema 时 | 低 | P0 |
-| llama.cpp | 本地 HTTP | 否 | 🟢 检查模型许可 | 中，CPU 预填充 | 低 | P0 |
-| vLLM | 本地或自托管 HTTP | 否 | 🟢 自有或获准服务 | 高，检查解码器 | 低 | P0 |
+| Route | Mechanism | Approval | Risk and basis | Fit and bottleneck | TS | Decision |
+| --- | --- | --- | --- | --- | --- | --- |
+| OpenAI Platform | API key · Responses | No | 🟢 Project billing | High, strict schema | Low | P0 |
+| ChatGPT SIWC local open source | OAuth PKCE · Responses | No | 🟢 Explicit usage grant | High, streaming preview restrictions | Medium | P0 |
+| Paid or hosted ChatGPT distribution | SIWC application | Yes | 🟡 Admission pending | Pending | High | Defer |
+| Another client's Codex OAuth | PKCE or device code, product endpoints | Yes* | 🟡 No general reuse permission | Low, changing internal APIs | High | Exclude |
+| Codex exec | Official CLI | No | 🟢 Own login | Medium, good schema, cold start | Medium | P1 |
+| Codex app-server | Official CLI · stdio RPC | No | 🟢 Official runtime | Medium, persistent session management | High | P1 on demand |
+| Copilot CLI / SDK | Managed login or own OAuth / PAT | No | 🟢 Seat and organization policy | Medium, agent events and credits | High | P1 |
+| Copilot internal access or legacy exchange | Device Flow and private APIs | Yes* | 🟡 Compatibility and client approval | Low, complex tenant and model routing | High | Exclude |
+| VS Code host models | Editor grant | No | 🟢 User-initiated | Low, host dependency | Medium | Manual only |
+| Paid Gemini API | API key · Chat | No | 🟢 Official compatibility | High, verify schema subset | Low | P0 |
+| Free Gemini API | API key · Chat | No | 🟡 Data use and quotas | Medium, eligible data only | Low | P0 opt-in |
+| Google AI Pro / Ultra credits | Project key / ADC after claim | No | 🟢 Specific billing and SKU | High, check overages | Low | P0 guidance |
+| Gemini CLI enterprise or developer | Official CLI | No | 🟢 Eligible accounts only | Low, process overhead | Medium | Guidance |
+| Legacy personal Gemini CLI login | Google OAuth | No | 🟡 Retired | None, entitlement cannot be restored | High | Exclude |
+| Original Antigravity subagent | Official CLI / ACP | No | 🟢 Approved runtime use only | Low, no inference proxy | High | Guidance only |
+| Antigravity OAuth export or proxy | Imported token or wrapped inference | Yes* | 🔴 Explicitly prohibited | None | High | Disabled |
+| Claude API and monthly plan credits | API key · Messages | No | 🟢 Direct organization billing | High, select schema-capable model | Low | P0 |
+| Original Claude Code | Official CLI | No | 🟢 Original runtime and commercial terms | Medium, startup and permission isolation | Medium | P1 review |
+| Claude linked billing | Official billing link | Yes* | 🟡 Beta, no policy inheritance | Low, server requirements | High | Defer |
+| Claude OAuth or setup-token to API | Third-party import or proxy | Yes* | 🔴 Unauthorized reuse | None | High | Disabled |
+| OpenRouter paid and BYOK | API key · Chat | No | 🟢 Explicit upstream and fees | High, pin compatible model | Low | P0 |
+| OpenRouter browser key | OAuth PKCE | No | 🟢 Official key grant | High, less copying | Medium | P1 |
+| OpenRouter free models | API key · :free | No | 🟡 Upstreams and rate limits | Medium, stability untested | Low | P0 opt-in |
+| OpenCode Zen / Console | API key · per-model protocol | No | 🟢 Public inference API | High, verify model family | Low | P0 |
+| OpenCode free models | Console Chat | No | 🟡 Availability and data policy | Medium, prevent paid fallback | Low | P0 opt-in |
+| OpenCode Go | Plan key · Go path | No | 🟢 Explicit application access | High, check overages | Low | P0 |
+| DeepSeek platform | API key · Chat | No | 🟢 Official API | Medium, whitespace and JSON checks | Low | P0 |
+| GLM China / Z.AI standard | API key · Chat | No | 🟢 Regional metered access | Medium, test schema | Low | P0 |
+| Z.AI international Coding Plan | Plan key | Yes* | 🔴 Approved products only, project unconfirmed | None | Low | Disabled |
+| Zhipu China Coding Plan | Plan key | Yes* | 🟡 Background eligibility unclear | Low | Low | Guidance only |
+| MiniMax standard | API key · Messages / Chat | No | 🟢 Metered account | Medium, check reasoning blocks | Low | P0 |
+| MiniMax Token / M Plan | Plan key or portal OAuth | Yes* | 🟡 Interactive focus, regional differences | Low, background scope unclear | Medium | Guidance only |
+| Moonshot platform | API key · Chat | No | 🟢 General API | Medium, test per model | Low | P0 |
+| Kimi Code | Membership key | Yes* | 🔴 Interactive only | None | Low | Disabled |
+| Model Studio Standard | API key · Chat | No | 🟢 Regional platform quota | High, verify model | Low | P0 |
+| Model Studio Coding / Token Plan | Plan key | Yes* | 🔴 No background automation | None | Low | Disabled |
+| Volcengine Ark general | API key · Chat | No | 🟢 General endpoint | High, deployment name and capabilities | Low | P0 |
+| Ark Coding / Agent Plan text | Dedicated key | Yes* | 🔴 Restricted tools and API use | None | Low | Disabled |
+| Groq, Mistral, xAI and others | Compatible API key | No | 🟢 Official compatibility scope | Medium, per-model selection | Low | P0 generic |
+| Enterprise proxy or aggregator | Organization key · compatible HTTP | No | 🟢 Organization permission required | High, verify forwarding boundaries | Low | P0 generic |
+| Bedrock | Compatible key or IAM / SigV4 | No | 🟢 Organization cloud permissions | Medium, model coverage and signing | High | P1 identity |
+| Vertex AI | ADC · short-lived OAuth | No | 🟢 Project IAM | High, renewal required | Medium | P1 identity |
+| Azure OpenAI / Foundry | API key or Entra ID | No | 🟢 Resource authorization | High, deployment verification | Medium | P0 key / P1 identity |
+| Ollama | Local HTTP | No | 🟢 Local weights only | Medium, VRAM and window | Low | P0 |
+| LM Studio | Local HTTP / token | No | 🟢 Local service only | High with schema support | Low | P0 |
+| llama.cpp | Local HTTP | No | 🟢 Check model license | Medium, CPU prefill | Low | P0 |
+| vLLM | Local or self-hosted HTTP | No | 🟢 Owned or authorized service | High, check decoder | Low | P0 |
 
-## 5. Context Agent 的最小落地方案
+## 5. Minimal Context Agent implementation
 
-### 5.1 一个操作，三个协议
+### 5.1 One operation, three protocols
 
-遵循[现有架构](../design/unus-architecture.md)的前台只取 ready 包、后台单项目串行、全局并发 1–2、每次空上下文。模型返回短 JSON，校验后由本地逻辑写入 Markdown 和 SQLite。前台 Hook 不发网络请求、不等待授权、不启动模型。
+Follow the [architecture](../design/unus-architecture.md). The foreground claims ready packets only. Serialize background work per project, run one or two tasks globally and start each with an empty context. Validate short JSON responses before local code writes Markdown and SQLite. Foreground hooks never call the network, wait for authorization or start models.
 
-**ModelProvider 只暴露一次结构化生成**。输入包含任务指令、裁剪后的证据、输出 schema、截止时间和取消信号。输出包含已验证对象、实际模型、可选用量和耗时，或明确的失败类别。不要向业务层暴露 SDK 会话、流式事件、令牌或工具调用。发现模型、连接测试、授权管理独立于热路径。
+**ModelProvider exposes one structured generation operation.** Inputs include task instructions, trimmed evidence, output schema, deadline and cancellation signal. Return a validated object, actual model, optional usage and duration or an explicit failure class. Hide SDK sessions, streaming events, tokens and tool calls from application logic. Keep model discovery, connection testing and authorization off the critical path.
 
-| 协议 | 首期覆盖 | 输出约束与结束条件 |
-|---|---|---|
-| OpenAI Chat Completions | 多数兼容平台、本地服务、Gemini 兼容接口 | 优先 response_format.json_schema，退至 json_object 时仍需本地验证。检查 finish_reason、空白和拒绝 |
-| OpenAI Responses | OpenAI API、SIWC、匹配的网关 | 使用 text.format，按凭证类型过滤字段。流式等待完成事件，区分 failed、incomplete、refusal，不拼接推理内容 |
-| Anthropic Messages | 原生 Claude 及明确兼容的部署 | [output_config.format](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)按模型开启，只取最终文本并检查 stop_reason；兼容服务不得假定具备原生能力 |
+| Protocol | Initial coverage | Output and completion |
+| --- | --- | --- |
+| OpenAI Chat Completions | Most compatible platforms, local services and Gemini compatibility | Prefer response_format.json_schema. Validate locally even with json_object fallback. Check finish_reason, whitespace and refusals |
+| OpenAI Responses | OpenAI API, SIWC and matching gateways | Use text.format and filter fields by credential type. Await stream completion. Distinguish failed, incomplete and refusal. Exclude reasoning |
+| Anthropic Messages | Native Claude and explicitly compatible deployments | Enable [output_config.format](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) per model. Read only final text and check stop_reason. Verify native capabilities independently on compatible services |
 
-独立保存**路由配置**（协议、规范化地址、模型或部署、区域、凭证引用、计费来源、数据边界）与**能力记录**（上下文、schema / JSON / 普通文本、必需流式、支持字段）。以端点、模型、协议、账号与版本作为探测缓存键。预设只描述配置差异。凭证解析只负责提供匹配目标的请求头或签名，首期支持本地无认证、key 引用、SIWC。云签名与官方 CLI 执行器按需加载。三协议覆盖是设计目标，未按用户流量测得 90% 覆盖率。
+Store **route configuration** (protocol, normalized URL, model or deployment, region, credential reference, billing source and data boundary) separately from **capabilities** (context, schema/JSON/plain text, streaming requirements and supported fields). Cache probes by endpoint, model, protocol, account and version. Presets describe configuration differences only. Credential resolution supplies headers or signatures for the matching destination. Start with unauthenticated local access, key references and SIWC. Load cloud signing and official CLI runners on demand. Three-protocol coverage is a design goal. No traffic study established 90% coverage.
 
-### 5.2 用户最少需要做什么
+### 5.2 Minimal setup
 
-1. **本地**。用户选择本地后，仅检查指定地址或约定回环服务，列出已加载且能容纳输入的模型。明确确认推理在本机，不把本地代理误判为离线模型。服务未启动时给出对应启动指引。
-2. **已有订阅**。ChatGPT 打开官方授权页。Claude、Google 用户先查看是否可领取开发者额度，再选择已关联项目的 key。Go 选择套餐专用端点。Copilot 提示可用的官方 SDK 路线。显示工作区和扣费主体，允许撤销并暂停后台任务。
-3. **已有 key**。提供厂商、地区、凭证引用、模型四项；自定义地址需显式输入。优先复用用户选中的环境变量名，如 OPENAI_API_KEY、ANTHROPIC_API_KEY、GEMINI_API_KEY、OPENROUTER_API_KEY、DEEPSEEK_API_KEY、OPENCODE_API_KEY。不要扫描其他工具的令牌库。同一 key 可能跨多个计费路由，不以模型名或 key 前缀推断套餐。
-4. **测试并启用**。展示目标域名、上游、额度类型及可能的最低试调用费用。以合成输入验证权限和 schema，模型列表成功不足以判定。再由用户按项目开启后台整理。发现限制型套餐地址时解释原因并链接通用 API，不自动把同一密钥发送到另一端点。
+1. **Local.** Probe only the specified address or expected loopback services after selection. List loaded models that fit the input. Confirm local execution because a local proxy can forward requests. Provide startup instructions when offline.
+2. **Subscription.** Open official ChatGPT authorization. For Claude and Google, check developer credits before selecting a linked project key. Use Go's dedicated endpoint and explain official SDK options for Copilot. Show workspace and payer. Allow revocation and pausing background tasks.
+3. **Existing key.** Collect provider, region, credential reference and model. Require explicit custom addresses. Prefer user-selected environment variable names such as OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY and OPENCODE_API_KEY. Never scan other tools' token stores. One key can cover several billing routes. Neither model names nor key prefixes identify plans reliably.
+4. **Test and enable.** Show destination domain, upstream, allowance type and possible minimum trial cost. Test authorization and schema with synthetic input. Listing models alone is insufficient. Users then enable background curation per project. Explain restricted plan URLs and link the general API without automatically forwarding the key elsewhere.
 
-### 5.3 稳定 JSON、延迟与费用验证
+### 5.3 JSON reliability, latency and cost
 
-- **输入**。按实际 tokenizer 估算指令、证据、schema、输出及推理余量。以 16K 作为候选窗口初筛，12K 加开销超限时改选更大窗口或在本地按证据优先级裁剪，保留用户原话来源。测试本地服务实际加载窗口，防止静默截断。
-- **输出**。统一使用浅层对象、必填字段、有限枚举和禁止额外字段的可移植子集。对每次结果执行 JSON 解析、schema 和语义校验。例如 decision 必须引用本轮提供的真实 user_input 标识。拒绝、截断、空串、未知证据或无效 JSON 不写库，不把思维过程当正文。仅普通文本的模型默认不承担自动落盘。
-- **恢复**。在同一预算内允许一次短暂网络故障重试或一次格式纠正。429 尊重 Retry-After，超过截止时间则推迟。401 仅由凭证所有者续期一次，403、余额不足和政策限制直接暂停。结果未知的超时请求可能已计费，避免重复提交。按事件范围与任务版本去重，失败保留上次有效结果和待整理标记。
-- **性能验收建议**。用相同的中英文合成事件分别构造 4K、8K、12K 三档，每档先跑 10 次筛选，候选上线前经预算确认扩至每档 100 次；分冷启动、热请求、并发 1 / 2 记录。采集排队、首字、完成并通过校验的 p50/p95、首轮 schema 通过率、语义正确率、429、重试及每个成功任务的费用。建议首轮结构通过率至少 99%，非法写入为零。在同一隐私与预算约束下按 12K 热请求完成 p95 排序。延迟门槛由实际事件间隔确定，以上为建议实验，未执行。
-- **安全与隐私**。本地优先仍需明确云推理会发送片段。过滤密钥、个人信息与禁止外发文件，默认关闭原文日志。密钥使用系统凭据库或外部环境引用，按 profile 串行刷新并原子替换。OAuth 回调仅绑定回环，验证 state、nonce 和 PKCE。按 origin 绑定凭证，禁止跨域携带授权头或由仓库文本改写地址。接入代理时核查其上游、训练、保留与地域。预算未知显示未知，禁止静默跨账户、跨区域、免费转付费或本地转云。
+- **Input.** Estimate instructions, evidence, schema, output and reasoning headroom using the actual tokenizer. Start screening with a 16K window. If 12K plus overhead exceeds it, choose a larger model window or trim locally by evidence priority while preserving original user provenance. Check actual loaded context on local servers for silent truncation.
+- **Output.** Use a portable schema subset with shallow objects, required fields, finite enums and no extra fields. Parse JSON and validate schema and semantics every time. A decision must cite a genuine user_input ID supplied this turn. Reject refusals, truncation, empty strings, unknown evidence and malformed JSON without writing. Exclude reasoning. Plain-text-only models default to no automatic writes.
+- **Recovery.** Allow one transient network retry or one format correction within budget. On 429 respect Retry-After and defer beyond deadline. On 401 only the credential owner may refresh once. Pause on 403, insufficient funds or policy restrictions. Unknown timeout outcomes may already incur charges. Avoid resubmission. Deduplicate by event range and task version. Keep the last valid result and pending curation flag on failure.
+- **Proposed benchmarks.** Use equivalent synthetic English and Chinese events at 4K, 8K and 12K. Screen with ten runs per size. With budget approval, expand release candidates to 100 per size. Separate cold starts, warm requests and concurrency levels one and two. Measure p50/p95 queue time, first token and validated completion, first-pass schema success, semantic correctness, 429s, retries and cost per successful task. Target at least 99% first-pass structural validity and zero invalid writes. Rank by warm 12K completion p95 under identical privacy and budget constraints. Derive latency targets from actual event intervals. These experiments have yet to run.
+- **Security and privacy.** Explain which excerpts leave the device for cloud inference. Filter secrets, personal information and files barred from export. Disable raw logs by default. Use OS credential storage or external environment references. Serialize refresh per profile and replace credentials atomically. Bind OAuth callbacks only to loopback and verify state, nonce and PKCE. Bind credentials to origins. Never forward authorization headers across origins or let repository text change endpoints. Verify proxy upstreams, training policies, retention and geography. Label unknown budgets explicitly. Forbid silent changes of account or region, free-to-paid fallback and local-to-cloud fallback.
 
-### 5.4 排期与停止线
+### 5.4 Delivery stages and stop conditions
 
-| 批次 | 交付边界 | 进入下一步的条件 |
-|---|---|---|
-| P0 | 三种 HTTP 协议、通用 key 和本地回环、SIWC 可选登录、额度领取引导、同源试连、schema 校验和失败停写 | 在真实授权环境通过三档测试，能解释每笔费用与数据流向。兼容预设通过测试才标为已验证 |
-| P1 | 先做 OpenRouter PKCE、云 SDK 身份与 Copilot SDK。对有明确需求的 CLI 用户先验证 codex exec，只有进程开销显著时再引入 app-server。Claude 原版路径单独审查 | 能证明官方授权、隔离工具、稳定取消和 12K 完成时延可接受。若现有兼容层满足需要，不增新 SDK |
-| 不做或仅提示 | Cookie、OAuth 文件搬运、借用他人客户端身份、私有换票代理、假冒工具、自动轮换账户绕额度、限制交互的 Coding Plan 后台调用 | 有新公开授权或书面许可后重新评审。复核发行形态、地区、账户、用途和条款日期，不能仅凭社区请求成功改级 |
+| Stage | Scope | Advancement criteria |
+| --- | --- | --- |
+| P0 | Three HTTP protocols, generic keys, local loopback, optional SIWC, credit guidance, same-origin probes, schema validation and failure-safe writes | Pass all three sizes under real authorization. Explain every charge and data destination. Mark compatible presets verified only after testing |
+| P1 | OpenRouter PKCE, cloud SDK identities and Copilot SDK first. Test codex exec for explicit CLI needs. Add app-server only for material process overhead. Review original Claude separately | Establish official authorization, tool isolation, reliable cancellation and acceptable 12K completion time. Avoid extra SDKs when compatibility suffices |
+| Exclude or explain only | Cookies, OAuth file transfers, borrowed client identities, private token exchange proxies, tool impersonation, account rotation to evade quotas and background use of interactive-only Coding Plans | Reassess after new public authorization or written permission. Recheck distribution, region, account, purpose and terms date. Community success alone cannot change classification |
 
-**维护入口**。每次发布登录功能前，复核上述厂商条款、官方客户端接入指南和固定源码对应的最新变更。记录验证日期、实际账户类型、允许用途、请求协议、付费回退和禁用方式。条款不清时保留标准平台 API 与本机模型入口。
+**Maintenance.** Before each login feature release, check updated vendor terms, official client integration guides and changes since the pinned commits. Record verification date, actual account type, allowed uses, protocol, paid fallback and disablement steps. Retain standard platform APIs and local models where terms remain unclear.

@@ -85,7 +85,7 @@ function fixture(t) {
       ] }));
     }
     codex({ id: 'b', cwd }, 'session_meta');
-    codex({ type: 'user_message', message: '实现缓存', turn_id: 'B' }, 'event_msg');
+    codex({ type: 'user_message', message: 'Implement caching', turn_id: 'B' }, 'event_msg');
     child = spawn(
       process.execPath,
       probe ? ['--input-type=module', '--eval', `
@@ -160,7 +160,7 @@ test('Antigravity claims once and filters system, explicit user and unframed gen
   ).get());
   assert.equal(session.project_id, store.query("SELECT project_id FROM sessions WHERE agent='codex'").get().project_id);
   for (const type of ['SYSTEM_MESSAGE', 'USER_INPUT', 'GENERIC']) {
-    const content = '决定必须避免重复整理 ' + type;
+    const content = 'We must avoid duplicate curation of ' + type;
     const fp = hashKey(content);
     const body = '<unus-note id="' + type + '" fp="' + fp + '">\n' + content + '\n</unus-note>';
     store.query(
@@ -184,8 +184,8 @@ test('Antigravity cold start prepares an existing decision without a transcript 
   const { start, invoke, dir, append } = antigravity(t);
   const store = await start(true);
   const { project_id } = store.query("SELECT project_id FROM sessions WHERE agent='codex'").get();
-  const fact = '决定统一使用 SQLite';
-  writeFileSync(join(dir, 'projects', project_id, 'OVERVIEW.md'), '# 项目总览\n- ' + fact);
+  const fact = 'We decided to standardize on SQLite';
+  writeFileSync(join(dir, 'projects', project_id, 'OVERVIEW.md'), '# Project overview\n- ' + fact);
   const body = invoke('SessionStart', true);
   assert.ok(body.startsWith('<unus-note id="') && body.includes(fact));
   invoke('PreInvocation');
@@ -198,7 +198,7 @@ test('live Claude decision reaches active Antigravity once without a feedback lo
   const { start, invoke, append, claude, dir } = antigravity(t);
   const store = await start(true);
   invoke('SessionStart');
-  const fact = '决定必须统一使用 Redis 缓存';
+  const fact = 'We must use Redis for caching throughout';
   claude({ uuid: 'decision', message: { role: 'user', content: fact } });
   claude({ uuid: 'end', message: { role: 'assistant', content: 'ok', stop_reason: 'end_turn' } });
   const packet = await until(() => store.query(
@@ -285,7 +285,7 @@ test('authenticated single claim, expiry and both host echo forms', async (t) =>
 test('live Claude decision reaches Codex hook once and echo causes no new knowledge', async (t) => {
   const { dir, start, stop, hook, claude, codex, ipc } = fixture(t);
   const store = await start(true);
-  const fact = '决定缓存必须统一使用 Redis';
+  const fact = 'All caches must use Redis';
   claude({ uuid: 'decision', message: { role: 'user', content: fact } });
   claude({ uuid: 'end', message: { role: 'assistant', content: 'ok', stop_reason: 'end_turn' } });
   const packet = await until(() =>
@@ -427,7 +427,7 @@ test('project CLI hot reloads opt-in, binds multiple roots and blocks unrelated 
   const other = cwd + '-other';
   mkdirSync(extra);
   mkdirSync(other);
-  const fact = '决定必须保留事务';
+  const fact = 'We must preserve transactions';
   claude({ cwd: extra, uuid: 'a', message: { role: 'user', content: fact } });
   claude({ cwd: other, sessionId: 'other', uuid: 'other', message: { role: 'user', content: 'private' } });
   mkdirSync(env.ANTIGRAVITY_HOME, { recursive: true });
@@ -477,7 +477,7 @@ test('project CLI hot reloads opt-in, binds multiple roots and blocks unrelated 
 test('new Claude session gets Codex overview on first concurrent claim and echoes once', async t => {
   const { cwd, start, ipc, codex, claude, dir } = fixture(t);
   const store = await start(true);
-  const fact = '决定必须统一使用 SQLite';
+  const fact = 'We must standardize on SQLite';
   codex({ type: 'user_message', message: fact, turn_id: 'new' }, 'event_msg');
   codex({ type: 'task_complete', turn_id: 'new' }, 'event_msg');
   const project = store.events()[0].projectId;
@@ -606,7 +606,7 @@ test('claims during curation lead two brief workers with detailed changes', asyn
 test('initial scan and revoked queued work make zero model calls', async t => {
   const { dir, start, claude, ipc } = fixture(t);
   const calls = join(dir, 'calls');
-  const send = uuid => claude({ uuid, message: { role: 'user', content: '决定必须保留 ' + uuid } });
+  const send = uuid => claude({ uuid, message: { role: 'user', content: 'We must retain ' + uuid } });
   send('history');
   const store = await start(false, true, true);
   assert.equal(store.stats().events, 2);

@@ -147,7 +147,7 @@ export async function replay(options: {
               ' · ' +
               new Date(now).toISOString(),
             e.agent + ' · Session ' + session,
-            '简报工具 ' + (result?.trace.join(' → ') || (result ? '无' : '无跨会话更新')),
+            'Brief tools ' + (result?.trace.join(' → ') || (result ? 'none' : 'no cross-session updates')),
             ...(result?.body ? ['    ' + result.body.replaceAll('\n', '\n    ')] : []),
           ].join('\n\n'),
         );
@@ -159,7 +159,7 @@ export async function replay(options: {
         const { trace, written } = await curateTurn(store, runner, batch, { maxSeq: store.stats().seq });
         for (const path of written) updates.set(path, { author: session, version: ++version });
         const i = turnIndex.get(batch.find(human)?.id ?? batch[0].id)!;
-        details[i] += '\n\n消化工具 ' + (trace.join(' → ') || '无');
+        details[i] += '\n\nCuration tools ' + (trace.join(' → ') || 'none');
       }
     }
     const docs = listDocs(out, project);
@@ -168,19 +168,19 @@ export async function replay(options: {
       stats = runner.stats;
     const elapsedMs = Math.round(performance.now() - started);
     const report = [
-      '# Unus 离线回放',
-      '项目 ' + project,
-      `会话数 ${sessions.size} · 回合数 ${turns} · 注入 ${sent} · 沉默 ${silent} · 沉默率 ${(turns ? (100 * silent) / turns : 0).toFixed(1)}%`,
-      `模型调用 ${stats.calls} · 工具调用 ${stats.toolCalls} · 失败 ${stats.failures} · 输入 Token ${stats.inputTokens} · 输出 Token ${stats.outputTokens}（其中 ${stats.estimated} 次按字节估算）`,
-      `推理耗时 ${Math.round(stats.latencyMs)} ms · 总耗时 ${elapsedMs} ms`,
-      '## 最终文档',
+      '# Unus offline replay',
+      'Project ' + project,
+      `Sessions ${sessions.size} · Turns ${turns} · Sent ${sent} · Silent ${silent} · Silence rate ${(turns ? (100 * silent) / turns : 0).toFixed(1)}%`,
+      `Model calls ${stats.calls} · Tool calls ${stats.toolCalls} · Failures ${stats.failures} · Input tokens ${stats.inputTokens} · Output tokens ${stats.outputTokens} (${stats.estimated} estimates based on byte counts)`,
+      `Inference time ${Math.round(stats.latencyMs)} ms · Total time ${elapsedMs} ms`,
+      '## Final documents',
       docs
         .map(
           (d) =>
             `- [${d.path}](projects/${project}/${d.path.split('/').map(encodeURIComponent).join('/')}) · ${d.size} B`,
         )
-        .join('\n') || '无',
-      '## 逐轮影子交付',
+        .join('\n') || 'none',
+      '## Shadow delivery by turn',
       ...details,
       '',
     ].join('\n\n');

@@ -76,10 +76,10 @@ async function start() {
     const ready = await discover();
     if (ready) return ready;
     if (failure) throw failure;
-    if (exited != null) throw Error('Unus 已退出 (' + exited + ')\n' + stderr.trim());
+    if (exited != null) throw Error('Unus exited (' + exited + ')\n' + stderr.trim());
   } while (Date.now() < deadline);
   if (stderr.trim()) throw Error(stderr.trim());
-  throw Error('无法连接 Unus。请检查 dist/cli.js 和数据目录，并确认未启用 --no-ui。');
+  throw Error('Cannot connect to Unus. Check dist/cli.js and the data directory, and make sure --no-ui is off.');
 }
 
 function connect() {
@@ -141,21 +141,21 @@ async function trayMenu() {
   const paused = current?.status.paused;
   tray.popUpContextMenu(
     Menu.buildFromTemplate([
-      { label: '显示主窗口', click: show },
+      { label: 'Show main window', click: show },
       {
-        label: paused ? '恢复 Unus' : '暂停 Unus',
+        label: paused ? 'Resume Unus' : 'Pause Unus',
         enabled: !!current,
         click: async () => {
           try {
             await request(current.connection, paused ? 'daemon/resume' : 'daemon/pause', 'POST');
           } catch {
             show();
-            dialog.showErrorBox('Unus', 'Unus 连接已断开，请重试。');
+            dialog.showErrorBox('Unus', 'Unus disconnected. Please try again.');
           }
         },
       },
       { type: 'separator' },
-      { label: '退出', click: () => app.quit() },
+      { label: 'Quit', click: () => app.quit() },
     ]),
   );
 }

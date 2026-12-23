@@ -9,24 +9,6 @@ if (navigator.userAgent.includes('Electron/')) {
   }
 }
 
-const validLang = (value) => (value === 'en' || value === 'zh' ? value : null);
-let lang = validLang(new URLSearchParams(location.search).get('lang')) ||
-  validLang(localStorage.getItem('unus.lang')) || (navigator.language.startsWith('zh') ? 'zh' : 'en');
-const tr = (en, zh) => (lang === 'en' ? en : zh);
-
-// Bind only the static UI, never project names, drafts or document content.
-const labels = [];
-for (const el of document.querySelectorAll('[data-en]')) {
-  const zh = el.textContent;
-  labels.push(() => { el.textContent = tr(el.dataset.en, zh); });
-}
-for (const attr of ['title', 'aria-label', 'placeholder']) {
-  for (const el of document.querySelectorAll('[data-en-' + attr + ']')) {
-    const zh = el.getAttribute(attr);
-    labels.push(() => el.setAttribute(attr, tr(el.getAttribute('data-en-' + attr), zh)));
-  }
-}
-
 const $ = (s) => document.querySelector(s);
 const AG = [
   { id: 'codex', name: 'Codex', m: 'CX' },
@@ -117,7 +99,7 @@ function clipText(t, x, y, w, col, font) {
   cx.font = font;
   cx.textBaseline = 'middle';
   cx.textAlign = 'left';
-  if (lang === 'en' && cx.measureText(t).width > w) {
+  if (cx.measureText(t).width > w) {
     let lo = 0, hi = t.length;
     while (lo + 1 < hi) {
       const mid = (lo + hi) >> 1;
@@ -183,7 +165,7 @@ function draw() {
     if (x2 > x1) {
       cx.fillStyle = HATCH;
       cx.fillRect(x1, L.top + 1, x2 - x1, L.h - 1);
-      clipText(tr('Paused', '已暂停'), x1 + 8, L.top + L.h / 2, x2 - x1 - 12, '#5f5f68', '11px ' + SANS);
+      clipText('Paused', x1 + 8, L.top + L.h / 2, x2 - x1 - 12, '#5f5f68', '11px ' + SANS);
     }
   }
   for (const s of p.spans) {
@@ -405,7 +387,7 @@ function buildLanes() {
       (a) =>
         '<div class="lane" data-a="' +
         a.id +
-        `" title="${tr('Toggle participation in this project', '点击切换是否参与本项目')}"><span class="badge">` +
+        `" title="Toggle participation in this project"><span class="badge">` +
         a.m +
         '</span><div class="lt"><div class="nm">' +
         a.name +
@@ -413,7 +395,7 @@ function buildLanes() {
         a.id +
         '"></div></div><span class="tg"></span></div>',
     ).join('') +
-    `<div class="lane unus" data-a="unus" title="${tr('Pause or resume Unus', '点击暂停 / 恢复 Unus')}"><span class="badge">UN</span><div class="lt"><div class="nm">Unus</div><div class="st" id="st-unus"></div></div><span class="tg"></span></div>`;
+    `<div class="lane unus" data-a="unus" title="Pause or resume Unus"><span class="badge">UN</span><div class="lt"><div class="nm">Unus</div><div class="st" id="st-unus"></div></div><span class="tg"></span></div>`;
   document.querySelectorAll('.lane').forEach((el) => {
     el.tabIndex = 0;
     el.setAttribute('role', 'switch');
@@ -434,11 +416,11 @@ const prevStat = {};
 function renderStats() {
   const c = view.cnt;
   const v = {
-    [tr('Turns', '回合')]: c.turns,
-    [tr('Curated', '整理')]: c.cur,
-    [tr('Briefs', '简报')]: c.briefs,
-    [tr('Claimed', '已领取')]: c.echo,
-    [tr('Avg claim', '平均领取')]: c.avg != null ? (c.avg / 1000).toFixed(1) + 's' : '—',
+    Turns: c.turns,
+    Curated: c.cur,
+    Briefs: c.briefs,
+    Claimed: c.echo,
+    'Avg claim': c.avg != null ? (c.avg / 1000).toFixed(1) + 's' : '—',
   };
   const el = $('#stats');
   if (!el.children.length)
@@ -472,7 +454,7 @@ $('#leftTabs').onclick = (e) => {
   renderLeft();
 };
 function evRow(e, anim) {
-  const who = e.who === 'unus' ? 'UN' : e.who == null ? tr('You', '你') : AGM[e.who].m;
+  const who = e.who === 'unus' ? 'UN' : e.who == null ? 'You' : AGM[e.who].m;
   const interactive = e.doc || e.ref?.startsWith('b:');
   const tag = interactive ? 'button' : 'div';
   return `<${tag} class="ev${anim ? ' new' : ''}" data-r="${esc(e.ref || '')}"${e.doc ? ' data-doc="' + esc(e.doc) + '"' : ''}>
@@ -588,11 +570,11 @@ function toast(t) {
 const turnKey = (r) => 't:' + r.sessionId + ':' + r.turnId;
 const briefKey = (r) => 'b:' + r.id;
 const briefLabel = (id) => id?.slice(0, 8) || '—';
-const englishStates = {
+const stateLabels = {
   ready: 'Ready', claimed: 'Claimed', echoed: 'Delivered', expired: 'Expired',
   invalidated: 'Invalidated', silent: 'Silent',
 };
-const stateLabel = (state) => tr(englishStates[state] ?? state, state);
+const stateLabel = (state) => stateLabels[state] ?? state;
 const stateTxt = (s) => `<span class="s-${s === 'invalidated' ? 'inv' : esc(s)}">${esc(stateLabel(s))}</span>`;
 const delta = (r) => `<span class="add">+${r.added}</span> <span class="del">−${r.deleted}</span>`;
 const summary = (body) =>
@@ -641,7 +623,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
       start: sec(r.startedMs),
       end: r.endedMs == null ? null : sec(r.endedMs),
       label: '#' + no + '  ' + intent,
-      result: r.complete ? tr('Completed', '已完成') : tr('In progress', '进行中'),
+      result: r.complete ? 'Completed' : 'In progress',
     };
   });
   const byTurn = new Map(p.turns.map((r) => [r.id, r]));
@@ -649,7 +631,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
   p.dels = briefs.map((b) => {
     const t = sec(b.createdMs);
     // Only attribute a source if the note cites a session in this snapshot.
-    const citation = b.body.match(/\n(?:来源：|Source: *)([^\n]*)\n<\/unus-note>$/)?.[1] || '';
+    const citation = b.body.match(/\nSource: *([^\n]*)\n<\/unus-note>$/)?.[1] || '';
     const sources = new Set(
       (citation.match(/[a-f0-9]{64}/g) || [])
         .filter((id) => id !== b.sessionId && sessions.has(id))
@@ -698,16 +680,16 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
     switch (e.type) {
       case 'turn_event': {
         const phase = {
-          start: tr('Started turn', '开始回合'),
-          update: tr('Updated turn', '更新回合'),
-          complete: tr('Completed turn', '完成回合'),
+          start: 'Started turn',
+          update: 'Updated turn',
+          complete: 'Completed turn',
         }[e.phase];
-        if (e.phase === 'complete') point('ingest', tr('Ingest', '采集'), turn?.id);
+        if (e.phase === 'complete') point('ingest', 'Ingest', turn?.id);
         activity(
           e,
           turn?.id || ref,
-          `<b>${AGM[e.agent].name}</b>${tr(' · ', ' ')}${phase} <code>${esc(label)}</code> ${esc(turn?.intent || '')}`,
-          turn ? turn.files.length + tr(turn.files.length === 1 ? ' file' : ' files', ' files') : '',
+          `<b>${AGM[e.agent].name}</b> · ${phase} <code>${esc(label)}</code> ${esc(turn?.intent || '')}`,
+          turn ? turn.files.length + (turn.files.length === 1 ? ' file' : ' files') : '',
           e.agent,
         );
         break;
@@ -716,7 +698,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
       case 'brief_start': {
         const curate = e.type === 'curate_start';
         const route = target ? ' → ' + AGM[target].m : '';
-        const text = curate ? tr('Curation', '整理记忆') : tr('Brief', '简报') + route;
+        const text = curate ? 'Curation' : 'Brief' + route;
         open.set(key, {
           id: ref,
           kind: curate ? 'curate' : 'brief',
@@ -725,8 +707,8 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
           end: null,
           label: text,
         });
-        if (turn) turn.result = tr('Curating', '整理中');
-        activity(e, ref, tr(curate ? 'Started curation' : 'Started brief' + route, '开始' + text));
+        if (turn) turn.result = 'Curating';
+        activity(e, ref, curate ? 'Started curation' : 'Started brief' + route);
         break;
       }
       case 'curate_done':
@@ -736,7 +718,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
         const id = e.id ? briefKey(e) : startId || ref;
         completed.set(ref, id);
         open.delete(key);
-        if (turn) turn.result = e.written.length ? tr('Curated', '已整理') : stateLabel('silent');
+        if (turn) turn.result = e.written.length ? 'Curated' : stateLabel('silent');
         if (startId) {
           const start = p.events.findLast((row) => row.ref === startId);
           if (start) {
@@ -746,11 +728,11 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
         }
         const text =
           e.type === 'curate_done'
-            ? tr('Curated memory · ', '整理记忆 · ') +
+            ? 'Curated memory · ' +
               esc(label) +
               ' ' +
               e.written.map((x) => '<code data-doc="' + esc(x) + '">' + esc(x) + '</code>').join(' ')
-            : tr('Brief ', '简报 ') + esc(briefLabel(e.id)) + (target ? ' → ' + AGM[target].name : '');
+            : 'Brief ' + esc(briefLabel(e.id)) + (target ? ' → ' + AGM[target].name : '');
         activity(
           e,
           id,
@@ -764,21 +746,21 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
         activity(
           e,
           briefKey(e),
-          (e.cold ? tr('Cold start', '冷启动') : tr('Brief', '简报')) + ' <code>' + esc(briefLabel(e.id)) + '</code>',
+          (e.cold ? 'Cold start' : 'Brief') + ' <code>' + esc(briefLabel(e.id)) + '</code>',
           stateTxt(e.type.slice(6)),
           target || 'unus',
         );
         break;
       case 'briefs_invalidated':
         if (e.count) {
-          point('inval', tr('Invalidated ', '作废 ') + e.count);
-          activity(e, ref, tr('Invalidated ' + e.count + (e.count === 1 ? ' stale brief' : ' stale briefs'), '作废 ' + e.count + ' 条过期简报'), stateTxt('invalidated'));
+          point('inval', 'Invalidated ' + e.count);
+          activity(e, ref, 'Invalidated ' + e.count + (e.count === 1 ? ' stale brief' : ' stale briefs'), stateTxt('invalidated'));
         }
         break;
       case 'doc_updated':
-        point('manual', tr('Manual edit', '人工修订'));
+        point('manual', 'Manual edit');
         p.spans.at(-1).doc = e.path;
-        activity(e, ref, tr('Manual edit', '人工修订') + ' <code>' + esc(e.path) + '</code>', delta(e), null);
+        activity(e, ref, 'Manual edit' + ' <code>' + esc(e.path) + '</code>', delta(e), null);
         break;
     }
   }
@@ -793,7 +775,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
       end: sec(e.atMs),
       id,
       doc: e.written?.[0],
-      label: curate ? tr('Curation', '整理记忆') : e.id ? tr('Brief → ', '简报 → ') + (AGM[target]?.m || '') : tr('Brief · Silent', '简报 · 静默'),
+      label: curate ? 'Curation' : e.id ? 'Brief → ' + (AGM[target]?.m || '') : 'Brief · Silent',
       changes: e.changes,
     });
   }
@@ -814,29 +796,29 @@ function tipHtml({ k, o }) {
   if (k === 'del')
     return (
       title(briefLabel(o.bid) + ' · ' + stateLabel(o.state)) +
-      row(tr('Target', '目标'), AGM[o.target].name) +
-      row(tr('Created', '生成于'), clock(o.t)) +
-      row(tr('Wait', '等待'), waitText(o)) +
+      row('Target', AGM[o.target].name) +
+      row('Created', clock(o.t)) +
+      row('Wait', waitText(o)) +
       '<div class="sum">' +
       md(o.summary) +
       '</div>'
     );
   const duration = row(
-    tr('Duration', '时长'),
-    Math.max(0, (o.end ?? NOW) - o.start).toFixed(2) + 's' + (o.end == null ? tr(' · In progress', ' · 进行中') : ''),
+    'Duration',
+    Math.max(0, (o.end ?? NOW) - o.start).toFixed(2) + 's' + (o.end == null ? ' · In progress' : ''),
   );
   if (o.kind === 'turn')
     return (
-      title(AGM[o.agent].name + tr(' · Turn #', ' · 回合 #') + o.no) +
-      row(tr('Intent', '意图'), o.intent) +
-      row(tr('Files', '文件'), o.files.join(', ')) +
-      row(tr('Tools', '工具'), o.tools.join(', ')) +
+      title(AGM[o.agent].name + ' · Turn #' + o.no) +
+      row('Intent', o.intent) +
+      row('Files', o.files.join(', ')) +
+      row('Tools', o.tools.join(', ')) +
       duration +
-      row(tr('Result', '结果'), o.result)
+      row('Result', o.result)
     );
   return (
     title(o.label) +
-    row(tr('Started', '开始'), clock(o.start)) +
+    row('Started', clock(o.start)) +
     duration +
     (o.changes || []).map((r) => row(esc(r.path), '+' + r.added + ' −' + r.deleted)).join('')
   );
@@ -868,14 +850,14 @@ function refreshLanes() {
     el.textContent = !on
       ? id === 'unus'
         ? status
-          ? tr('Paused', '已暂停')
-          : tr('Disconnected', '未连接')
-        : tr('Disabled', '未参与')
+          ? 'Paused'
+          : 'Disconnected'
+        : 'Disabled'
       : live
-        ? (id === 'unus' ? live.label : tr('Turn #', '回合 #') + live.no) + ' · ' + mmss(Math.max(0, NOW - live.start))
+        ? (id === 'unus' ? live.label : 'Turn #' + live.no) + ' · ' + mmss(Math.max(0, NOW - live.start))
         : n
-          ? tr('Idle · ' + n + ' pending', '空闲 · ' + n + ' 条待领取')
-          : tr('Idle', '空闲');
+          ? 'Idle · ' + n + ' pending'
+          : 'Idle';
   }
 }
 function renderLeft() {
@@ -887,20 +869,20 @@ function renderLeft() {
   $('#cTurns').textContent = view.turns.length;
   if (!selected()) {
     L.innerHTML = status
-      ? `<div class="empty">${tr('No projects yet. Unus collects activity only from folders and agents you approve.', '尚未配置项目。只采集你授权的目录和 Agent。')}<br><button class="primary" id="first">${tr('Add your first project', '添加首个项目')}</button></div>`
-      : `<div class="empty">${tr('Connecting to local Unus…', '正在连接本地 Unus…')}</div>`;
+      ? `<div class="empty">No projects yet. Unus collects activity only from folders and agents you approve.<br><button class="primary" id="first">Add your first project</button></div>`
+      : `<div class="empty">Connecting to local Unus…</div>`;
     if ($('#first')) $('#first').onclick = openModal;
     return;
   }
   if (leftTab === 'feed') {
     L.innerHTML =
       view.events.map((e, i) => evRow(e, count > 0 && i < view.events.length - count)).join('') ||
-      `<div class="empty">${tr('Waiting for the first turn.', '暂无活动，等待第一个回合。')}</div>`;
+      `<div class="empty">Waiting for the first turn.</div>`;
     if (count && before > 4 && view.events.length)
       L.scrollTop = before + L.querySelector('.ev').offsetHeight * (view.events.length - count);
   } else if (leftTab === 'briefs') {
     L.innerHTML =
-      `<div class="th br-grid"><span>${tr('Brief', '简报')}</span><span>${tr('Route', '路由')}</span><span>${tr('Status', '状态')}</span><span>${tr('Wait', '等待')}</span><span>${tr('Content', '内容')}</span></div>` +
+      `<div class="th br-grid"><span>Brief</span><span>Route</span><span>Status</span><span>Wait</span><span>Content</span></div>` +
       (view.dels
         .map(
           (d, i) =>
@@ -909,10 +891,10 @@ function renderLeft() {
         <span class="chip">${stateTxt(d.state)}</span><span class="cell m" data-wait="${i}">${waitText(d)}</span>
         <span class="cell">${md(d.summary)}</span></button>`,
         )
-        .join('') || `<div class="empty">${tr('No briefs yet.', '还没有生成简报。')}</div>`);
+        .join('') || `<div class="empty">No briefs yet.</div>`);
   } else {
     L.innerHTML =
-      `<div class="th tr-grid"><span>${tr('Time', '时间')}</span><span></span><span>${tr('Turn', '回合')}</span><span>${tr('Intent', '意图')}</span><span>${tr('Files', '文件')}</span><span>${tr('Result', '结果')}</span></div>` +
+      `<div class="th tr-grid"><span>Time</span><span></span><span>Turn</span><span>Intent</span><span>Files</span><span>Result</span></div>` +
       (view.turns
         .map(
           (
@@ -922,7 +904,7 @@ function renderLeft() {
         <span class="cell m">#${r.no}</span><span class="cell" title="${esc(r.intent)}">${esc(r.intent)}</span>
         <span class="files" title="${esc(r.files.join(', '))}">${esc(r.files.join(', '))}</span><span class="chip">${r.result}</span></div>`,
         )
-        .join('') || `<div class="empty">${tr('No turns ingested yet.', '还没有采集到回合。')}</div>`);
+        .join('') || `<div class="empty">No turns ingested yet.</div>`);
   }
   highlightRows(hover);
 }
@@ -943,7 +925,7 @@ $('#left').onclick = (e) => {
   if (doc) openDoc(doc);
   else if (ref?.startsWith('b:')) {
     if (view.dels.some((d) => d.id === ref)) showBrief(ref);
-    else toast(tr('This brief is no longer among the 50 most recent briefs.', '简报已超出最近 50 条记录'));
+    else toast('This brief is no longer among the 50 most recent briefs.');
   }
 };
 
@@ -962,7 +944,7 @@ const docsVisible = () => !panel.inert && panel.dataset.mode === 'docs';
 
 function updateDocsButton() {
   const button = $('#docsBtn');
-  button.textContent = tr('Docs (', '记忆文档 (') + view.docs.length + ')';
+  button.textContent = 'Docs (' + view.docs.length + ')';
   button.classList.toggle('writing', view.docs.some(({ path }) => revisions.has(path)));
   button.setAttribute('aria-expanded', String(docsVisible()));
 }
@@ -1010,9 +992,9 @@ function renderDocTree() {
       })
       .join('');
   }
-  tree.innerHTML = rows(buildTree()) + (docByPath(cold) ? fileRow(cold, tr('Cold-start snapshot', '冷启动快照')) : '');
+  tree.innerHTML = rows(buildTree()) + (docByPath(cold) ? fileRow(cold, 'Cold-start snapshot') : '');
   const toggle = $('#treeToggle');
-  toggle.textContent = current || (editing ? tr('New · ', '新建 · ') + activeDoc : tr('Files', '文件目录'));
+  toggle.textContent = current || (editing ? 'New · ' + activeDoc : 'Files');
   toggle.title = activeDoc || '';
   toggle.disabled = !view.docs.length;
   tree.hidden = toggle.disabled || toggle.getAttribute('aria-expanded') === 'false';
@@ -1020,11 +1002,11 @@ function renderDocTree() {
     tree.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', container: 'nearest' });
   $('#newDoc').disabled = !selected() || !!editing;
   $('#editBtn').hidden = !editing && (!activeDoc || activeDoc === cold);
-  $('#editBtn').textContent = editing ? tr('Save', '保存') : tr('Edit', '编辑');
+  $('#editBtn').textContent = editing ? 'Save' : 'Edit';
   $('#cancelEdit').hidden = !editing;
 }
 async function openDoc(path) {
-  if (!docByPath(path)) return toast(tr('This document no longer exists.', '文档已不存在'));
+  if (!docByPath(path)) return toast('This document no longer exists.');
   if (editing && path !== activeDoc && !(await saveEdit())) {
     showPanel('docs');
     return;
@@ -1064,9 +1046,9 @@ $('#newDocForm').onsubmit = (e) => {
     path.includes(':') ||
     path.split('/').some((part) => !part || part.endsWith('.') || part.endsWith(' '))
   )
-    return toast(tr('Enter a valid relative Markdown path ending in .md.', '请输入有效的 Markdown 相对路径（.md）'));
+    return toast('Enter a valid relative Markdown path ending in .md.');
   if (view.docs.some((d) => d.path.toLowerCase() === path.toLowerCase()))
-    return toast(tr('This document already exists. Open it from the tree.', '文档已存在，请从目录中打开'));
+    return toast('This document already exists. Open it from the tree.');
   beginEdit(path);
 };
 $('#followBtn').onclick = () => {
@@ -1124,23 +1106,23 @@ function renderDoc() {
     activeDoc = docByPath(overview)?.path ?? view.docs.find((d) => d.path !== cold)?.path ?? view.docs[0]?.path;
   renderDocTree();
   if (editing) {
-    $('#docMeta').textContent = tr('Editing · Saving invalidates pending briefs', '编辑中 · 保存后作废待领取简报');
+    $('#docMeta').textContent = 'Editing · Saving invalidates pending briefs';
     return;
   }
   const d = docByPath(activeDoc),
     wrap = $('#docWrap');
   $('#docMeta').textContent = d
-    ? tr('Updated ', '更新于 ') + new Date(d.mtimeMs).toLocaleString(document.documentElement.lang) + (activeDoc === cold ? tr(' · Read-only', ' · 只读') : '')
+    ? 'Updated ' + new Date(d.mtimeMs).toLocaleString(document.documentElement.lang) + (activeDoc === cold ? ' · Read-only' : '')
     : '';
   if (!d) {
-    wrap.innerHTML = `<div class="empty">${tr('No memory docs yet. Wait for curation or click + New.', '暂无记忆文档，等待会话整理或点击新建')}</div>`;
+    wrap.innerHTML = `<div class="empty">No memory docs yet. Wait for curation or click + New.</div>`;
     return;
   }
   if (activeDoc === cold) {
     wrap.innerHTML =
       '<div class="cold">' +
       esc(d.content) +
-      `</div><div class="cold-note">${tr('Injected when a new session first triggers a hook.', '新会话首次触发 Hook 时注入的内容。')}</div>`;
+      `</div><div class="cold-note">Injected when a new session first triggers a hook.</div>`;
     return;
   }
   const old = revisions.get(activeDoc)?.content;
@@ -1207,7 +1189,7 @@ async function saveEdit() {
   const { id, content: original } = editing,
     content = $('#ed').value;
   if (original === undefined && !content.trim()) {
-    toast(tr('Enter some text before saving.', '请输入文档内容'));
+    toast('Enter some text before saving.');
     return false;
   }
   if (content === original?.replaceAll('\r\n', '\n')) {
@@ -1216,7 +1198,7 @@ async function saveEdit() {
     return true;
   }
   if (id !== selectedId || original !== docByPath(activeDoc)?.content) {
-    toast(tr('The document changed. Copy your draft, cancel and reopen the editor.', '文档已变更，请复制草稿后取消并重新编辑'));
+    toast('The document changed. Copy your draft, cancel and reopen the editor.');
     return false;
   }
   const draft = editing;
@@ -1228,7 +1210,7 @@ async function saveEdit() {
     await refresh();
     if (editing !== draft) return false;
     editing = null;
-    toast(tr('Saved ', '已保存 ') + activeDoc);
+    toast('Saved ' + activeDoc);
     renderDoc();
     return true;
   } catch (error) {
@@ -1256,15 +1238,15 @@ function renderProjects() {
         <span class="name">${esc(p.name)}</span><span class="ags">${badges}</span>
         <span class="path-label"><bdi dir="ltr">${esc(p.paths[0])}</bdi></span></button>`;
       })
-      .join('') || (q ? `<div class="empty">${tr('No matching projects', '无匹配项目')}</div>` : '');
+      .join('') || (q ? `<div class="empty">No matching projects</div>` : '');
 }
 
 const panel = $('#panel');
 const panelTitle = (mode) => ({
-  docs: tr('Memory docs', '记忆文档'),
-  brief: tr('Brief', '简报详情'),
-  settings: tr('Project settings', '项目设置'),
-  hooks: tr('Hooks & MCP', 'Hook 配置 · MCP'),
+  docs: 'Memory docs',
+  brief: 'Brief',
+  settings: 'Project settings',
+  hooks: 'Hooks & MCP',
 })[mode];
 let briefId;
 function showPanel(mode, body = '') {
@@ -1320,20 +1302,20 @@ handle.onkeydown = (e) => {
 async function copyText(text) {
   try {
     await window.desktop.copyText(text);
-    toast(tr('Copied', '已复制'));
+    toast('Copied');
   } catch {
-    toast(tr('Could not copy to the clipboard.', '无法复制到剪贴板'));
+    toast('Could not copy to the clipboard.');
   }
 }
 function showHooks() {
-  if (!status) return toast(tr('Unus is disconnected.', 'Unus 未连接'));
+  if (!status) return toast('Unus is disconnected.');
   const snippets = [];
   function block(label, config) {
     if (config == null) return '';
     const text = typeof config === 'string' ? config : JSON.stringify(config, null, 2);
     const i = snippets.push(text) - 1;
     return `<div class="path"><span class="grow">${label}</span>
-      <button class="btn line" data-copy="${i}">${tr('Copy', '复制')}</button></div><pre>${esc(text)}</pre>`;
+      <button class="btn line" data-copy="${i}">Copy</button></div><pre>${esc(text)}</pre>`;
   }
   showPanel('hooks', Object.entries(status.hooks).map(([id, config]) =>
     `<section class="fl"><strong>${AGM[id].name}</strong>
@@ -1351,7 +1333,7 @@ function showBrief(id) {
     'brief',
     `<div id="briefMeta"></div>
     <section class="fl payload"><div class="path">
-      <strong class="grow">${tr('Source', '原始内容')}</strong><button class="btn line" id="copyBrief">${tr('Copy', '复制')}</button>
+      <strong class="grow">Source</strong><button class="btn line" id="copyBrief">Copy</button>
     </div><pre></pre></section>`,
   );
   $('#copyBrief').onclick = () => copyText($('.payload pre').textContent);
@@ -1363,11 +1345,11 @@ function refreshBrief() {
   if (!d) return closePanel();
   const stamp = (ms) => new Date(ms).toLocaleString(document.documentElement.lang, { hour12: false });
   const metadata = `<h2>${AGM[d.source]?.name || 'Unus'} <span>→</span> ${AGM[d.target].name}</h2>
-    <dl><dt>${tr('Brief ID', '简报 ID')}</dt><dd title="${esc(d.bid)}">${esc(briefLabel(d.bid))}</dd>
-    <dt>${tr('Status', '状态')}</dt><dd>${stateTxt(d.state)}</dd>
-    <dt>${tr('Created', '生成时间')}</dt><dd>${stamp(d.createdMs)}</dd>
-    <dt>${tr('Claimed', '领取时间')}</dt><dd>${d.claimedMs ? stamp(d.claimedMs) : '—'}</dd>
-    ${d.echoedMs ? `<dt>${tr('Delivered', '回显时间')}</dt><dd>${stamp(d.echoedMs)}</dd>` : ''}</dl>`;
+    <dl><dt>Brief ID</dt><dd title="${esc(d.bid)}">${esc(briefLabel(d.bid))}</dd>
+    <dt>Status</dt><dd>${stateTxt(d.state)}</dd>
+    <dt>Created</dt><dd>${stamp(d.createdMs)}</dd>
+    <dt>Claimed</dt><dd>${d.claimedMs ? stamp(d.claimedMs) : '—'}</dd>
+    ${d.echoedMs ? `<dt>Delivered</dt><dd>${stamp(d.echoedMs)}</dd>` : ''}</dl>`;
   $('#briefMeta').innerHTML = metadata;
   const pre = $('.payload pre');
   if (pre.textContent !== d.body) pre.textContent = d.body;
@@ -1387,7 +1369,7 @@ function renderAgents() {
     const on = p.agents.includes(button.dataset.a);
     button.classList.toggle('on', on);
     button.setAttribute('aria-pressed', String(on));
-    button.querySelector('.d').textContent = on ? tr('Collect turns and receive briefs', '采集回合 · 接收简报') : tr('Hidden · No collection or injection', '不可见，不采集、不注入');
+    button.querySelector('.d').textContent = on ? 'Collect turns and receive briefs' : 'Hidden · No collection or injection';
   }
   $('#agents').onclick = (e) => {
     const b = e.target.closest('[data-a]');
@@ -1398,14 +1380,14 @@ async function pick() {
   try {
     return await window.desktop.pickFolder();
   } catch {
-    toast(tr('Could not open the folder picker.', '无法打开目录选择器'));
+    toast('Could not open the folder picker.');
   }
 }
 function appendPath(value) {
   const row = document.createElement('div');
   row.className = 'path';
   row.innerHTML =
-    `<input class="inp m" placeholder="${tr('Absolute path', '绝对路径')}"><button class="btn">${tr('Choose folder', '选择目录')}</button><button class="btn">${tr('Remove', '移除')}</button>`;
+    `<input class="inp m" placeholder="Absolute path"><button class="btn">Choose folder</button><button class="btn">Remove</button>`;
   const input = row.firstElementChild;
   input.value = value;
   row.querySelector('button').onclick = async () => {
@@ -1413,26 +1395,26 @@ function appendPath(value) {
   };
   row.lastElementChild.onclick = () => {
     if ($('#paths').children.length > 1) row.remove();
-    else toast(tr('Keep at least one path.', '至少保留一个路径'));
+    else toast('Keep at least one path.');
   };
   $('#paths').append(row);
 }
-function openSettings(draft) {
+function openSettings() {
   const p = selected();
-  if (!status && !draft) return toast(tr('Unus is disconnected.', 'Unus 未连接'));
+  if (!status) return toast('Unus is disconnected.');
   if (!p) return openModal();
-  if (!panel.inert && panel.dataset.mode === 'settings' && !draft) return;
+  if (!panel.inert && panel.dataset.mode === 'settings') return;
   showPanel(
     'settings',
-    `<div class="fl"><label>${tr('Name', '名称')}</label><input class="inp" id="sName" value="${esc(draft?.name ?? p.name)}"></div>
-    <div class="fl"><label>${tr('Managed paths', '纳管路径')}</label><div class="fl" id="paths"></div>
-    <button class="btn line" id="addPath">${tr('+ Add path or worktree', '+ 添加路径或 worktree')}</button></div>
-    <button class="primary" id="apply">${tr('Save name and paths', '保存名称和路径')}</button>
-    <div class="fl"><label>${tr('Participating agents', '参与的 Agent')}</label><div id="agents"></div></div>
-    <div class="fl"><label>${tr('Memory storage', '记忆存储')}</label><div class="mono">${esc(draft?.storage ?? status.dataDir + '/projects/' + p.id + '/')}</div></div>
-    <button class="danger" id="rmProj">${tr('Remove project', '从管理中移除')}</button>`,
+    `<div class="fl"><label>Name</label><input class="inp" id="sName" value="${esc(p.name)}"></div>
+    <div class="fl"><label>Managed paths</label><div class="fl" id="paths"></div>
+    <button class="btn line" id="addPath">+ Add path or worktree</button></div>
+    <button class="primary" id="apply">Save name and paths</button>
+    <div class="fl"><label>Participating agents</label><div id="agents"></div></div>
+    <div class="fl"><label>Memory storage</label><div class="mono">${esc(status.dataDir + '/projects/' + p.id + '/')}</div></div>
+    <button class="danger" id="rmProj">Remove project</button>`,
   );
-  (draft?.paths ?? p.paths).forEach(appendPath);
+  p.paths.forEach(appendPath);
   renderAgents();
   $('#addPath').onclick = () => appendPath('');
   $('#apply').onclick = () =>
@@ -1441,7 +1423,7 @@ function openSettings(draft) {
       paths: Array.from(document.querySelectorAll('#paths input'), (el) => el.value.trim()),
     });
   $('#rmProj').onclick = () => {
-    if (confirm(tr('Remove ', '确认移除 ') + p.name + tr('? Collection and injection will stop. Existing memory will be kept.', '？将停止采集与注入，保留已有记忆。'))) mutate('DELETE');
+    if (confirm('Remove ' + p.name + '? Collection and injection will stop. Existing memory will be kept.')) mutate('DELETE');
   };
 }
 $('#pick').onclick = async () => {
@@ -1468,7 +1450,7 @@ function toggleAgent(id) {
 }
 let mutating = false;
 async function mutate(method, data) {
-  if (mutating) return toast(tr('Still saving the previous change.', '正在保存上一项更改'));
+  if (mutating) return toast('Still saving the previous change.');
   mutating = true;
   const p = selected();
   try {
@@ -1484,7 +1466,7 @@ async function mutate(method, data) {
         JSON.stringify(latest.paths) !== JSON.stringify(p.paths)
       ) {
         await refresh();
-        throw Error(tr('Project settings changed. Reopen settings.', '项目配置已更改，请重新打开设置'));
+        throw Error('Project settings changed. Reopen settings.');
       }
     }
     const path = method === 'POST' ? 'projects' : 'projects/' + p.index;
@@ -1495,7 +1477,7 @@ async function mutate(method, data) {
     }
     if (method !== 'PATCH' || data.paths) closePanel();
     await refresh(id);
-    toast(method === 'DELETE' ? tr('Project removed', '已移出管理') : tr('Project settings saved', '已保存项目配置'));
+    toast(method === 'DELETE' ? 'Project removed' : 'Project settings saved');
   } catch (error) {
     toast(error.message);
   } finally {
@@ -1515,7 +1497,7 @@ $('#daemonBtn').onclick = toggleDaemon;
 
 // Network and rendering
 async function api(path, method = 'GET', body) {
-  if (!connection) throw Error(tr('Unus is disconnected.', 'Unus 未连接'));
+  if (!connection) throw Error('Unus is disconnected.');
   const res = await fetch(connection.url + '/api/' + path, {
     method,
     headers: {
@@ -1527,10 +1509,10 @@ async function api(path, method = 'GET', body) {
     signal: AbortSignal.timeout(10000),
   });
   if (res.status === 409)
-    throw Object.assign(Error(tr('Save conflict. The file changed on disk. Copy your draft, cancel and reopen the editor.', '保存冲突，磁盘上的文档已变更。请复制草稿后取消并重新编辑')), { status: 409 });
+    throw Object.assign(Error('Save conflict. The file changed on disk. Copy your draft, cancel and reopen the editor.'), { status: 409 });
   if (!res.ok)
     throw Error(
-      res.status === 400 ? tr('Invalid request. Check the name, absolute path or document content.', '请求无效，请检查名称、绝对路径或文档内容') : 'Unus HTTP ' + res.status,
+      res.status === 400 ? 'Invalid request. Check the name, absolute path or document content.' : 'Unus HTTP ' + res.status,
     );
   return res.json();
 }
@@ -1539,10 +1521,10 @@ function updateStatus(next) {
   if (!next?.paused && status?.paused) pauses.at(-1)[1] = NOW;
   status = next;
   $('#daemonBtn').classList.toggle('off', !status || status.paused);
-  $('#daemonTxt').textContent = !status ? tr('Reconnecting…', '正在重连…') : status.paused ? tr('Paused', 'Unus 已暂停') : tr('Unus running', 'Unus 运行中');
-  $('#model').textContent = status?.model || status?.provider || (status ? tr('Ingest only', '仅采集') : '');
+  $('#daemonTxt').textContent = !status ? 'Reconnecting…' : status.paused ? 'Paused' : 'Unus running';
+  $('#model').textContent = status?.model || status?.provider || (status ? 'Ingest only' : '');
   $('#daemonBtn').disabled = $('#hookBtn').disabled = !status;
-  $('#daemonBtn').title = [status?.paused ? tr('Resume Unus', '恢复 Unus') : tr('Pause Unus', '暂停 Unus'), status?.model].filter(Boolean).join('\n');
+  $('#daemonBtn').title = [status?.paused ? 'Resume Unus' : 'Pause Unus', status?.model].filter(Boolean).join('\n');
   refreshLanes();
 }
 // Serialize user navigation and SSE refreshes. A burst from the old project
@@ -1585,13 +1567,13 @@ async function loadSnapshot(ticket, preferred, full) {
         if (editing) {
           drafts.set(editing.id, { ...editing, text: $('#ed').value });
           editing = null;
-          toast(tr('Project removed. Your draft is available until you quit.', '项目已移除，草稿暂存至本次应用退出'));
+          toast('Project removed. Your draft is available until you quit.');
         }
         $('#left').scrollTop = $('#docWrap').scrollTop = 0;
         renderLeft();
         renderDoc();
       }
-      $('#projName').textContent = selected()?.name || tr('Add project', '添加项目');
+      $('#projName').textContent = selected()?.name || 'Add project';
       $('#projPath').textContent = selected()?.paths[0] || '';
       $('#projPath').title = $('#projPath').textContent;
       $('#projName').title = $('#projName').textContent;
@@ -1648,7 +1630,7 @@ function receive(message) {
     globals.unshift({
       t: sec(e.atMs),
       who: 'unus',
-      label: () => e.type === 'config_updated' ? tr('Project settings updated', '项目配置已更新') : e.paused ? tr('Paused', 'Unus 已暂停') : tr('Unus resumed', 'Unus 已恢复'),
+      label: () => e.type === 'config_updated' ? 'Project settings updated' : e.paused ? 'Paused' : 'Unus resumed',
     });
     globals.length = Math.min(40, globals.length);
     schedule(true);
@@ -1724,49 +1706,16 @@ function loop(ts) {
   }
   requestAnimationFrame(loop);
 }
-function renderLanguage() {
-  document.documentElement.lang = tr('en', 'zh-CN');
-  for (const apply of labels) apply();
-  $('#toast').classList.remove('show');
-  $('#toast').textContent = '';
-  tip.classList.remove('show');
-  tip.textContent = '';
-  hover = tipHit = null;
-
-  // The snapshot contains raw data. Rebuild localized labels without a fetch.
-  if (snapshot) view = projectView(snapshot);
-  buildLanes();
-  resize();
-  if (status !== undefined) updateStatus(status);
-  else $('#daemonTxt').textContent = tr('Connecting…', '连接中…');
-  if (!selected()) $('#projName').title = $('#projName').textContent = tr('Add project', '添加项目');
-  renderProjects();
-  $('#stats').replaceChildren();
-  renderStats();
-  renderLeft();
-  renderDoc();
-  draw();
-
-  const mode = panel.dataset.mode || 'docs';
-  $('#panelTitle').textContent = panelTitle(mode);
-  if (panel.inert) $('#details').replaceChildren();
-  else if (mode === 'brief') showBrief(briefId);
-  else if (!status && mode === 'hooks') closePanel();
-  else if (mode === 'hooks') showHooks();
-  else if (mode === 'settings') {
-    openSettings({
-      storage: $('#details .mono').textContent,
-      name: $('#sName').value,
-      paths: Array.from(document.querySelectorAll('#paths input'), (input) => input.value),
-    });
-  }
-}
-$('#langBtn').onclick = () => {
-  lang = tr('zh', 'en');
-  localStorage.setItem('unus.lang', lang);
-  renderLanguage();
-};
-renderLanguage();
+buildLanes();
+resize();
+$('#daemonTxt').textContent = 'Connecting…';
+$('#projName').title = $('#projName').textContent = 'Add project';
+renderProjects();
+renderStats();
+renderLeft();
+renderDoc();
+draw();
+$('#panelTitle').textContent = panelTitle('docs');
 new ResizeObserver(() => {
   resize();
   draw();

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -13,14 +13,14 @@
   </head>
   <body>
     <div id="app">
-      <aside id="sidebar" aria-label="项目侧栏" data-en-aria-label="Project sidebar">
+      <aside id="sidebar" aria-label="Project sidebar">
         <div class="brand">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
             <rect x="1.5" y="1.5" width="8" height="8" rx="2" stroke="currentColor" stroke-width="1.3" />
             <rect x="6.5" y="6.5" width="8" height="8" rx="2" fill="#ececef" />
           </svg>
           <span>Unus</span>
-          <button class="btn icon" id="collapse" title="收起侧栏" data-en-title="Collapse sidebar" aria-label="收起侧栏" data-en-aria-label="Collapse sidebar">
+          <button class="btn icon" id="collapse" title="Collapse sidebar" aria-label="Collapse sidebar">
             <svg
               width="16"
               height="16"
@@ -37,8 +37,8 @@
           </button>
         </div>
         <div class="project-heading">
-          <span data-en="Projects">项目</span>
-          <button class="btn icon" id="searchBtn" title="搜索项目 (Ctrl K)" data-en-title="Search projects (Ctrl K)" aria-label="搜索项目" data-en-aria-label="Search projects">
+          <span>Projects</span>
+          <button class="btn icon" id="searchBtn" title="Search projects (Ctrl K)" aria-label="Search projects">
             <svg
               width="16"
               height="16"
@@ -54,8 +54,8 @@
             </svg>
           </button>
         </div>
-        <input class="inp" id="search" hidden placeholder="搜索项目或路径…" data-en-placeholder="Search projects or paths…" aria-label="搜索项目或路径" data-en-aria-label="Search projects or paths" />
-        <nav id="projects" aria-label="项目列表" data-en-aria-label="Project list"></nav>
+        <input class="inp" id="search" hidden placeholder="Search projects or paths…" aria-label="Search projects or paths" />
+        <nav id="projects" aria-label="Project list"></nav>
         <button class="btn" id="addProject">
           <svg
             width="16"
@@ -68,11 +68,11 @@
             aria-hidden="true"
           >
             <path d="M8 3v10M3 8h10" /></svg
-          ><span data-en="Add project">添加项目</span>
+          ><span>Add project</span>
         </button>
         <footer>
           <button class="btn line off" id="daemonBtn" disabled>
-            <span class="led"></span><span id="daemonTxt">连接中…</span><span id="model"></span>
+            <span class="led"></span><span id="daemonTxt">Connecting…</span><span id="model"></span>
             <svg
               width="16"
               height="16"
@@ -99,14 +99,13 @@
               aria-hidden="true"
             >
               <path d="m5 5-3 3 3 3m6-6 3 3-3 3M9 3 7 13" /></svg
-            ><span data-en="Hooks &amp; MCP">Hook 配置 · MCP</span>
+            ><span>Hooks &amp; MCP</span>
           </button>
-          <button class="btn" id="langBtn" data-en="EN / ZH" title="切换语言" data-en-title="Switch to Chinese">EN / 中</button>
         </footer>
       </aside>
       <main>
         <header class="top">
-          <button class="btn icon" id="expand" title="展开侧栏" data-en-title="Expand sidebar" aria-label="展开侧栏" data-en-aria-label="Expand sidebar">
+          <button class="btn icon" id="expand" title="Expand sidebar" aria-label="Expand sidebar">
             <svg
               width="16"
               height="16"
@@ -122,8 +121,8 @@
             </svg>
           </button>
           <div class="project-title"><strong id="projName"></strong><span id="projPath"></span></div>
-          <button class="btn" id="docsBtn" aria-controls="panel">记忆文档 (0)</button>
-          <button class="btn" id="settingsBtn" title="项目设置" data-en-title="Project settings">
+          <button class="btn" id="docsBtn" aria-controls="panel">Docs (0)</button>
+          <button class="btn" id="settingsBtn" title="Project settings">
             <svg
               width="13"
               height="13"
@@ -135,15 +134,15 @@
               <path d="M2 4h7M12 4h2M2 12h2M7 12h7" />
               <circle cx="10.5" cy="4" r="1.6" />
               <circle cx="5.5" cy="12" r="1.6" /></svg
-            ><span data-en="Project settings">项目设置</span>
+            ><span>Project settings</span>
           </button>
           <button
             class="btn icon"
             id="panelToggle"
             aria-controls="panel"
             aria-expanded="false"
-            aria-label="切换右侧面板" data-en-aria-label="Toggle drawer"
-            title="切换右侧面板" data-en-title="Toggle drawer"
+            aria-label="Toggle drawer"
+            title="Toggle drawer"
           >
             <svg
               width="16"
@@ -164,7 +163,7 @@
           <div class="center">
             <section class="trace">
               <div class="trace-head">
-                <span class="h"><span data-en="Live trace">实时轨迹</span></span>
+                <span class="h"><span>Live trace</span></span>
                 <div class="stats" id="stats"></div>
                 <div class="grow"></div>
                 <div class="legend">
@@ -176,21 +175,21 @@
                         border: 1px solid rgba(255, 255, 255, 0.14);
                       "
                     ></i
-                    ><span data-en="Turns">回合</span></span
+                    ><span>Turns</span></span
                   >
-                  <span class="lg"><i class="sw" style="background: #ececef"></i><span data-en="Curated">整理</span></span>
-                  <span class="lg"><i class="sw" style="background: rgba(236, 236, 239, 0.55)"></i><span data-en="Briefs">简报</span></span>
+                  <span class="lg"><i class="sw" style="background: #ececef"></i><span>Curated</span></span>
+                  <span class="lg"><i class="sw" style="background: rgba(236, 236, 239, 0.55)"></i><span>Briefs</span></span>
                   <span class="lg"
                     ><svg width="18" height="8">
                       <line x1="3" y1="4" x2="18" y2="4" stroke="#f0a53a" stroke-dasharray="3 2" />
                       <circle cx="3" cy="4" r="2.4" fill="#09090b" stroke="#f0a53a" /></svg
-                    ><span data-en="Pending">待领取</span></span
+                    ><span>Pending</span></span
                   >
                   <span class="lg"
                     ><svg width="18" height="8">
                       <line x1="3" y1="4" x2="15" y2="4" stroke="rgba(62,207,142,.7)" />
                       <circle cx="15" cy="4" r="2.8" fill="#3ecf8e" /></svg
-                    ><span data-en="Claimed">已领取</span></span
+                    ><span>Claimed</span></span
                   >
                 </div>
                 <div class="seg" id="winSeg">
@@ -201,15 +200,15 @@
               <div class="stage" id="stage">
                 <div class="lanes" id="lanes"></div>
                 <canvas id="cv"></canvas>
-                <button class="btn now-btn" id="nowBtn"><span data-en="Back to live →">回到现在 →</span></button>
+                <button class="btn now-btn" id="nowBtn"><span>Back to live →</span></button>
               </div>
             </section>
 
-            <section class="pane" aria-label="项目动态" data-en-aria-label="Project activity">
+            <section class="pane" aria-label="Project activity">
               <div class="bar" id="leftTabs">
-                <button class="tab on" data-t="feed"><span data-en="Activity">活动</span> <span class="c" id="cFeed"></span></button>
-                <button class="tab" data-t="briefs"><span data-en="Briefs">简报</span> <span class="c" id="cBriefs"></span></button>
-                <button class="tab" data-t="turns"><span data-en="Ingested turns">采集轮次</span> <span class="c" id="cTurns"></span></button>
+                <button class="tab on" data-t="feed"><span>Activity</span> <span class="c" id="cFeed"></span></button>
+                <button class="tab" data-t="briefs"><span>Briefs</span> <span class="c" id="cBriefs"></span></button>
+                <button class="tab" data-t="turns"><span>Ingested turns</span> <span class="c" id="cTurns"></span></button>
               </div>
               <div class="scroll" id="left"></div>
             </section>
@@ -219,19 +218,19 @@
               id="handle"
               role="separator"
               aria-orientation="vertical"
-              aria-label="调整面板宽度" data-en-aria-label="Resize drawer"
+              aria-label="Resize drawer"
               tabindex="0"
             ></div>
             <div class="panel-head">
-              <strong id="panelTitle">记忆文档</strong>
+              <strong id="panelTitle">Memory docs</strong>
               <div id="docTools">
                 <button class="follow" id="followBtn" aria-pressed="true">
-                  <span class="tg on" id="followTg"></span><span data-en="Follow writes">跟随写入</span>
+                  <span class="tg on" id="followTg"></span><span>Follow writes</span>
                 </button>
-                <button class="btn" id="cancelEdit" hidden><span data-en="Cancel">取消</span></button>
-                <button class="btn line" id="editBtn">编辑</button>
+                <button class="btn" id="cancelEdit" hidden><span>Cancel</span></button>
+                <button class="btn line" id="editBtn">Edit</button>
               </div>
-              <button class="btn icon" id="closePanel" title="关闭 (Esc)" data-en-title="Close (Esc)" aria-label="关闭面板" data-en-aria-label="Close drawer">
+              <button class="btn icon" id="closePanel" title="Close (Esc)" aria-label="Close drawer">
                 <svg
                   width="16"
                   height="16"
@@ -249,14 +248,14 @@
             <section id="docs">
               <div class="tree-head">
                 <button id="treeToggle" aria-controls="docTree" aria-expanded="true"></button>
-                <button class="btn" id="newDoc"><span data-en="+ New">+ 新建</span></button>
+                <button class="btn" id="newDoc"><span>+ New</span></button>
               </div>
               <form id="newDocForm" hidden>
-                <input class="inp m" id="newPath" aria-label="Markdown 相对路径" data-en-aria-label="Relative Markdown path" placeholder="相对路径，例如 notes/release.md" data-en-placeholder="Relative path, e.g. notes/release.md" required />
-                <button class="btn line"><span data-en="Start editing">开始编辑</span></button>
-                <button class="btn" type="button" id="cancelNew"><span data-en="Cancel">取消</span></button>
+                <input class="inp m" id="newPath" aria-label="Relative Markdown path" placeholder="Relative path, e.g. notes/release.md" required />
+                <button class="btn line"><span>Start editing</span></button>
+                <button class="btn" type="button" id="cancelNew"><span>Cancel</span></button>
               </form>
-              <nav class="scroll" id="docTree" aria-label="记忆文档" data-en-aria-label="Memory docs"></nav>
+              <nav class="scroll" id="docTree" aria-label="Memory docs"></nav>
               <div class="scroll" id="docWrap"></div>
               <div id="docMeta"></div>
             </section>
@@ -270,28 +269,28 @@
     <div role="status" class="toast" id="toast"></div>
 
     <div class="scrim" id="scrim"></div>
-    <div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="添加项目" data-en-aria-label="Add project">
-      <div class="md-head"><span data-en="Add project">添加项目</span></div>
-      <div class="md-sub"><span data-en="Unus collects and syncs activity only for projects you add and agents you select.">只有加入白名单的项目和勾选的 Agent 会被采集与同步，其余一律不可见。</span></div>
+    <div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Add project">
+      <div class="md-head"><span>Add project</span></div>
+      <div class="md-sub"><span>Unus collects and syncs activity only for projects you add and agents you select.</span></div>
       <div class="md-body">
         <div class="fl">
-          <label><span data-en="Name">名称</span></label><input class="inp" id="mName" placeholder="payment-gateway" />
+          <label><span>Name</span></label><input class="inp" id="mName" placeholder="payment-gateway" />
         </div>
         <div class="fl">
-          <label><span data-en="Path">路径</span></label>
+          <label><span>Path</span></label>
           <div class="path">
-            <input class="inp m" id="mPath" placeholder="项目绝对路径" data-en-placeholder="Absolute project path" /><button class="btn line" id="pick">
-              <span data-en="Choose folder">选择目录</span>
+            <input class="inp m" id="mPath" placeholder="Absolute project path" /><button class="btn line" id="pick">
+              <span>Choose folder</span>
             </button>
           </div>
         </div>
         <div class="fl">
-          <label><span data-en="Participating agents">参与的 Agent</span></label>
+          <label><span>Participating agents</span></label>
           <div class="chk" id="mAgents"></div>
         </div>
       </div>
       <div class="md-foot">
-        <button class="btn" id="mCancel"><span data-en="Cancel">取消</span></button><button class="primary" id="mOk"><span data-en="Add project">纳入管理</span></button>
+        <button class="btn" id="mCancel"><span>Cancel</span></button><button class="primary" id="mOk"><span>Add project</span></button>
       </div>
     </div>
   </body>

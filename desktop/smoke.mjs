@@ -117,7 +117,7 @@ async function openPage(connection) {
     JSON.stringify(repo) +
     ',copyText:text=>window.copied=text};window.confirm=()=>true';
   await call('Page.addScriptToEvaluateOnNewDocument', { source });
-  await call('Page.navigate', { url: new URL('./renderer/index.html?lang=zh', import.meta.url).href });
+  await call('Page.navigate', { url: new URL('./renderer/index.html', import.meta.url).href });
   await until(() => loaded, 'renderer navigation');
   async function evaluate(expression) {
     const { result, exceptionDetails } = await call('Runtime.evaluate', {
@@ -178,12 +178,9 @@ try {
   const wait = (expr) => until(() => evaluate(expr), expr);
   const click = (sel) => evaluate('document.querySelector(' + JSON.stringify(sel) + ').click()');
   await wait('!!document.querySelector("#first")');
-  await click('#langBtn');
   assert.equal(await evaluate('document.documentElement.lang'), 'en');
-  assert.equal(await evaluate('localStorage.getItem("unus.lang")'), 'en');
   assert.equal(await evaluate('document.querySelector("#docsBtn").textContent'), 'Docs (0)');
   assert.doesNotMatch(await evaluate('document.body.innerText'), /\p{Script=Han}/u);
-  await click('#langBtn');
   assert.ok(await evaluate('document.querySelector("#daemonBtn").title.includes("mock")'));
   assert.ok(await evaluate(`(async () => {
     const stale = stream;
@@ -248,9 +245,9 @@ try {
   await wait('!mutating');
   await click('#daemonBtn');
   await until(async () => (await api('status')).paused, 'pause');
-  await wait('document.querySelector("#daemonTxt").textContent.includes("暂停")');
+  await wait('document.querySelector("#daemonTxt").textContent.includes("Paused")');
   await api('daemon/resume', {});
-  await wait('document.querySelector("#daemonTxt").textContent.includes("运行")');
+  await wait('document.querySelector("#daemonTxt").textContent.includes("running")');
   const openFile = async (path) => {
     await click('#docsBtn');
     await click(`#docTree [data-doc="${path}"]`);
@@ -261,7 +258,7 @@ try {
       await evaluate('Array.from(document.querySelectorAll("#docTree [data-doc]"), el => el.dataset.doc).sort()'),
       paths.sort(),
     );
-    assert.equal(await evaluate('document.querySelector("#docsBtn").textContent'), `记忆文档 (${paths.length})`);
+    assert.equal(await evaluate('document.querySelector("#docsBtn").textContent'), `Docs (${paths.length})`);
   };
   const createDoc = async (path, content) => {
     await click('#newDoc');
@@ -282,7 +279,7 @@ try {
     await evaluate('innerHeight - 46'),
   );
   await checkFiles();
-  await wait('document.querySelector("#docWrap").textContent.includes("暂无记忆文档，等待会话整理或点击新建")');
+  await wait('document.querySelector("#docWrap").textContent.includes("No memory docs yet. Wait for curation or click + New.")');
   await createDoc('notes/release.md', '# Release');
   const release = join(data, 'projects', id, 'notes/release.md');
   writeFileSync(release, '# Release\r\n');
@@ -298,10 +295,8 @@ try {
   assert.equal(await evaluate('document.querySelector("#docTree").firstElementChild.dataset.doc'), 'OVERVIEW.md');
   await click('#editBtn');
   await evaluate('document.querySelector("#ed").value="# Summary\\n- First"');
-  await click('#langBtn');
   assert.equal(await evaluate('document.querySelector("#ed").value'), '# Summary\n- First');
   assert.equal(await evaluate('document.querySelector("#editBtn").textContent'), 'Save');
-  await click('#langBtn');
   await click('#editBtn');
   await wait('document.querySelector("#doc")?.textContent.includes("First")');
   assert.equal(
@@ -324,7 +319,7 @@ try {
   await wait(`!document.querySelector('${folder}').open && !${nested}.checkVisibility()`);
   await click(folder + ' summary');
   await wait(nested + '.checkVisibility()');
-  await wait('document.querySelector("#docTree").lastElementChild.textContent.trim() === "冷启动快照"');
+  await wait('document.querySelector("#docTree").lastElementChild.textContent.trim() === "Cold-start snapshot"');
   await click('#docTree [data-doc="pitfalls.md"]');
   await wait('activeDoc==="pitfalls.md"');
   await click('#closePanel');
@@ -368,10 +363,8 @@ try {
   await wait('!!document.querySelector(".br-row .s-echoed")');
   await wait('!!document.querySelector("#briefMeta .s-echoed")');
   await wait('panel.getBoundingClientRect().right<=innerWidth+1');
-  await click('#langBtn');
   assert.equal(await evaluate('document.querySelector("#briefMeta .s-echoed").textContent'), 'Delivered');
   assert.equal(await evaluate('document.querySelector(".payload pre").textContent'), claim.body);
-  await click('#langBtn');
   await capture('-brief');
   await click('#closePanel');
   await closed();
@@ -405,10 +398,10 @@ try {
   await panelIs('docs');
   await click('[data-t=turns]');
   turn('user', 'must use real SSE');
-  await wait('document.querySelector(".tr-row")?.textContent.includes("进行中")');
+  await wait('document.querySelector(".tr-row")?.textContent.includes("In progress")');
   await wait('hits.some(h=>h.o.kind==="turn"&&h.o.end==null)');
   turn('assistant', 'done');
-  await wait('document.querySelector(".tr-row")?.textContent.includes("已整理")');
+  await wait('document.querySelector(".tr-row")?.textContent.includes("Curated")');
   await wait('hits.some(h=>h.o.kind==="curate"&&h.o.end!=null)');
   await wait('document.querySelector("#doc .added")?.textContent.includes("must use real SSE")');
   await escape();
@@ -430,7 +423,7 @@ try {
   await click('#nowBtn');
   await click('[data-w="30"]');
   await wait('win===30&&viewOff===0');
-  await wait('document.querySelector("#left").textContent.includes("整理记忆")');
+  await wait('document.querySelector("#left").textContent.includes("Curated memory")');
 
   await evaluate('cv.dispatchEvent(new MouseEvent("mouseleave"))');
   await capture();

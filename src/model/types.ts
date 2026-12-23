@@ -7,7 +7,7 @@ export type Activity = 'unknown' | 'active' | 'waiting' | 'idle' | 'ended' | 'er
 export interface Project {
   id: string; // SHA-256(kind + normalizedAnchor)
   kind: 'git' | 'directory';
-  anchorPath: string; // Git common-dir 或非 Git 根目录（规范化路径）
+  anchorPath: string; // Canonical Git common directory or non-Git root
   worktrees: {
     id: string;
     rootPath: string;
@@ -19,22 +19,22 @@ export interface Session {
   id: string; // SHA-256(agent + profileRoot + nativeId + lane)
   agent: Agent;
   nativeId: string;
-  lane: string; // 'main' 或子代理标识
+  lane: string; // 'main' or subagent ID
   projectId: string | null;
   worktreeId: string | null;
   cwd: string | null;
-  workspaceRoots: string[]; // 多根工作区列表（如 Antigravity）
-  parentSessionId?: string; // 确认的父子 / fork 关系
+  workspaceRoots: string[]; // Workspace roots for multi-root hosts such as Antigravity
+  parentSessionId?: string; // Confirmed parent or fork relationship
   activity: Activity;
-  epoch: number; // clear / compact 后递增，用于重评认知
+  epoch: number; // Increment after clear or compaction to reassess context
   lastEventAt: number | null;
-  focus: SessionFocus; // 当前工作焦点（精简工作记忆）
+  focus: SessionFocus; // Compact working memory
 }
 
 export interface SessionFocus {
-  intent: string; // 最近 1-3 轮的核心目标
-  topics: string[]; // 关联主题（上限 16）
-  files: string[]; // 近期读写的关键文件相对路径（上限 32）
+  intent: string; // Primary goal of the last 1–3 turns
+  topics: string[]; // Up to 16 related topics
+  files: string[]; // Up to 32 relative paths recently read or written
   updatedAt: number;
 }
 
@@ -51,21 +51,21 @@ export type EventKind =
   | 'error';
 
 export interface FileTouch {
-  path: string; // 相对 worktree 根的规范路径
+  path: string; // Normalized path relative to the worktree root
   op: 'read' | 'write' | 'delete' | 'unknown';
   evidence: 'intent' | 'reported' | 'verified';
 }
 
 export interface SourceRef {
   sourceId: string;
-  locator: string; // 例如 "jsonl:offset:len" 或 "sqlite:table:pk"
+  locator: string; // Examples include jsonl:offset:len and sqlite:table:pk
   hash: string;
 }
 
 export interface UnifiedEvent {
-  id: string; // 稳定逻辑 ID：SHA-256(sessionId + nativeKey + slot)
-  rev: number; // 内容发生实质修订时递增
-  seq: number; // 本地自增消费游标
+  id: string; // Stable logical ID = SHA-256(sessionId + nativeKey + slot)
+  rev: number; // Increment on substantive content changes
+  seq: number; // Locally increasing consumer cursor
   sessionId: string;
   agent: Agent;
   projectId: string | null;
@@ -77,9 +77,9 @@ export interface UnifiedEvent {
   visibility: 'digest' | 'evidence' | 'index' | 'quarantine';
   occurredAt: number | null;
   observedAt: number;
-  text?: string; // 脱敏并限长（正文 <=16KiB，工具结果 <=2KiB）
+  text?: string; // Redacted and limited to 16 KiB for text or 2 KiB for tool results
   files: FileTouch[];
-  meta: Record<string, unknown>; // 白名单元数据（model、exitCode、callId、usage 等）
+  meta: Record<string, unknown>; // Allowed metadata such as model, exitCode, callId and usage
   refs: SourceRef[];
 }
 
@@ -87,10 +87,10 @@ export interface TurnView {
   sessionId: string;
   turnId: string;
   complete: boolean;
-  intent: string[]; // 可信用户意图（附 eventId）
-  actions: string[]; // 合并后的关键文件/命令动作
-  outcomes: string[]; // 结论、测试结果或失败摘要
-  eventIds: string[]; // 供追溯的原始事件 ID
+  intent: string[]; // Trusted user intent with event IDs
+  actions: string[]; // Consolidated file and command actions
+  outcomes: string[]; // Conclusions, test results or failure summaries
+  eventIds: string[]; // Original event IDs for provenance
 }
 
 export function hashKey(...parts: unknown[]): string {

@@ -1,99 +1,88 @@
-# Project Decisions (ADR Log)
+# Project decisions (ADR log)
 
-本文档持续记录项目已经拍板的架构、产品与工程决策，避免重复讨论。
+This log records product, architecture and engineering decisions so future work can build on them.
 
----
+## D1. Initial coding agents (accepted)
 
-## D1. 首期目标 Coding Agent（已定）
-- **决策**：聚焦以下 4 个目标 Agent：
-  1. **Claude Code**
-  2. **Codex**（CLI & Desktop）
-  3. **Antigravity**
-  4. **OpenCode**
-- **依据**：已完成四家本机实测与官方文档核查，详见 [横向对比](research/comparison.md)。
+Support Claude Code, Codex (CLI and Desktop), Antigravity and OpenCode. The [comparison](research/comparison.md) summarizes local tests and reviews of official documentation for all four.
 
----
+## D2. Cross-platform support (accepted)
 
-## D2. 跨平台策略：Windows + macOS（已定）
-- **决策**：项目必须同时支持 Windows 与 macOS（以及 Linux）。
-- **在无实体 Mac 下的工程保障**：
-  1. **薄平台适配层**：将默认路径、路径规范化（`\\?\`、`file://` URI、symlink）、Shell Hook 包装、文件监听收口到独立适配层，核心逻辑完全平台无关。
-  2. **GitHub Actions `macos-latest` CI**：利用开源仓库免费的 Apple Silicon Runner 跑单元测试，并复用「隔离目录 + 本地模拟模型端点」方案对 Claude Code / Codex / OpenCode CLI 做真实 macOS 端到端实测。
-  3. **Desktop App 差异兜底**：CI 无法测到的 GUI Desktop 差异，通过内置诊断命令（`doctor`）+ 社区反馈 / 按需云端 Mac 验证补齐。
+Support Windows and macOS as well as Linux. Without a physical Mac, use three safeguards.
 
----
+1. Isolate default paths, path normalization (`\\?\`, `file://` URIs and symlinks), shell hook wrappers and file watching in a thin adapter. Keep the core platform independent.
+2. Run unit tests on GitHub Actions `macos-latest` using the free Apple Silicon runner for open-source repositories. Reuse isolated directories and a local mock model endpoint for real macOS end-to-end tests of Claude Code, Codex and OpenCode CLIs.
+3. Cover desktop GUI differences beyond CI with the built-in `doctor` command, community reports and cloud Macs as needed.
 
-## D3. 核心技术栈：TypeScript + Node.js（暂定主选，待进入编码前复核）
-- **决策**：选用 **TypeScript + Node.js（ESM）** 作为主实现栈。
-- **核心理由**：
-  1. **零门槛跨平台分发**：一套代码跑通 Windows / macOS / Linux，直接通过 `npm` / `npx` 安装，彻底绕开原生二进制的 macOS 交叉编译与 Apple Notarization 公证门槛。
-  2. **生态与同构优势**：OpenCode 插件原生为 JS/TS；MCP SDK、LLM SDK、文件监听、SQLite 读取生态成熟；未来 Web UI 前端与后端完全同构、共享类型。
-  3. **强类型适配**：适合把四家差异较大的本地 Transcript / SQLite Schema 收敛到严谨的统一事件模型。
-- **性能边界约束**：Hook 触发脚本必须保持极薄（无重依赖，直接读预生成的本地上下文文件或连本地 Daemon），保证每次 `UserPromptSubmit` / `PreInvocation` 调用低延迟、无感。
+## D3. TypeScript and Node.js (provisional, review before coding)
 
----
+Use TypeScript and Node.js with ESM. One codebase runs on all three platforms and ships via `npm` or `npx`, avoiding macOS cross-compilation and Apple notarization for native binaries. OpenCode plugins already use JS/TS. The ecosystem supports MCP and LLM SDKs, file watching and SQLite. A future web UI can share types with the backend. Strong typing helps map four distinct transcript and database schemas to one event model.
 
-## D4. 产品核心方向（已确立原则）
-- **决策**：工具本身是一个独立运行的 **Unus**，不做纯被动式向量 RAG。
-- **核心方向**：统一采集四家本地 Transcript 只是基础；核心价值在于让 Unus 自主做**文档工作**、自主判断跨 Session 关联，并在合适的时机将相关上下文主动、无感地注入到正在工作的 Session 中。
-- **实施原则**：优先走四家已支持的“下一次模型请求前”无感入口（Hook / 插件），配合严格的防回环机制（本地发送指纹 + 平台特征过滤）。
+Keep hook scripts small and free of heavy dependencies. Read precomputed local context directly or contact the local daemon to minimize latency on every `UserPromptSubmit` and `PreInvocation`.
 
----
+## D4. Product direction (accepted)
 
-## D5. Unus 模型接入与核心架构基线（已定）
-- **模型接入（三协议 + 多订阅/额度通道，详见 [model-providers.md](research/model-providers.md)）**：
-  - 数据全程 Local-first（无云端同步、无向量库），底层仅维护 **3 种标准 HTTP 协议**（`OpenAI Chat Completions`、`OpenAI Responses`、`Anthropic Messages`）覆盖绝大多数后端。
-  - **P0 首期入口**：① **Sign in with ChatGPT (SIWC)**（官方开源本机 OAuth PKCE）；② **本地模型**（Ollama / LM Studio / llama.cpp / vLLM）；③ **自有 API Key / 兼容地址**（OpenAI、Claude 及 Max/Ultra/Team 月度抵扣、Gemini 及 AI Pro 抵扣/免费层、OpenRouter、OpenCode Zen/Go、国内各家标准开放平台、企业网关）。
-  - **P1 扩展**：官方 `codex exec` / `app-server`、GitHub Copilot 官方 SDK、OpenRouter PKCE、云厂商身份（Bedrock / Vertex / Azure Entra）。
-  - **红线规避**：明确不做搬运他人 `auth.json`、Claude/Antigravity OAuth 转 API、受限 Coding Plan 后台自动化调用。
-- **数据与文档分层**：SQLite（7 组/8 张核心表，负责游标、统一事件、文件触达、轻量知识索引与注入防回环账本）+ 项目独立 Markdown 文档（5 类清晰文档，不污染目标仓库 Git）。
-- **自身上下文管理**：采用**无状态短任务唤醒**（每次从空窗口启动）+ 固定 Token 硬预算（轻判断 ≤4K / 整理 ≤12K）+ 受控只读按需取证，杜绝自身 Context Window 随项目周期膨胀或摘要腐化。
-- **详细设计**：见 [统一数据模型](design/unified-data-model.md) 与 [系统架构与工作流](design/unus-architecture.md)。
+Unus runs independently. Beyond collecting transcripts, it maintains documents, identifies cross-session relationships and proactively delivers relevant context. Passive vector retrieval alone cannot meet this goal. Prefer native hooks or plugins before the next model request. Combine local delivery fingerprints with host-specific filters to prevent loops.
 
----
+## D5. Model access and architecture (accepted)
 
-## D6. 双通道交互与四家差异化接入策略（已定）
-- **双通道互补**：
-  1. **主动无感注入（Push，主通道）**：后台自主检测、判断并预编译，在下一次模型请求前无感交付。
-  2. **自主按需查询（Pull，补充通道）**：允许 Coding Agent 在需要深入追查历史决策、其他会话进展或文件改动背景时，主动查询统一历史与项目知识（返回高信噪比 `TurnView` / 文档条目，而非原始噪声，也不走劣质向量 RAG）。
-- **不强行一刀切，按四家原生能力分别选最优接入形态**（底层共用同一套 Daemon 本机 IPC）：
-  - **Claude Code**：Push 用全局 `SessionStart` / `UserPromptSubmit` 极薄 Hook；Pull 用极薄本地 stdio MCP Server（`~/.claude.json`）。
-  - **Codex**：Push 用全局 `hooks.json` 极薄 Hook（`/hooks` 信任）；Pull 用极薄本地 stdio MCP Server（`~/.codex/config.toml`）。
-  - **OpenCode**：Push 与 Pull 可统一收口在全局 ESM 插件中（Push 用 `experimental.chat.system.transform`，Pull 直接通过插件 `tool` 接口注册原生工具，也兼容 MCP）。
-  - **Antigravity**：Push 待实测验证后用全局 `hooks.json`（`PreInvocation` / `SessionStart`）；Pull 用极薄本地 stdio MCP Server（`~/.gemini/config/mcp_config.json`）。
-  - **通用兜底**：同时提供 `unus query` CLI 子命令。
+Keep data local by default, with no cloud sync or vector database. Three HTTP protocols cover most backends, namely OpenAI Chat Completions, OpenAI Responses and Anthropic Messages. See [model providers](research/model-providers.md).
 
----
+- **P0** includes Sign in with ChatGPT (SIWC, official open-source local OAuth PKCE), local models (Ollama, LM Studio, llama.cpp and vLLM), and user API keys or compatible endpoints. These include OpenAI, Claude with Max/Ultra/Team monthly credits, Gemini with AI Pro credits or its free tier, OpenRouter, OpenCode Zen/Go, Chinese providers' standard developer platforms and enterprise gateways.
+- **P1** includes official `codex exec` or `app-server`, the GitHub Copilot SDK, OpenRouter PKCE and cloud identities for Bedrock, Vertex and Azure Entra.
+- Never import another client's `auth.json`, repurpose Claude or Antigravity OAuth as API access, or automate restricted Coding Plans in the background.
 
-## D7. 核心 Agent 通用治理基线（Opt-in 白名单 + 冷启动基线 + 无损防膨胀，已定）
-- **显式项目白名单（Opt-in）**：通过 `<dataDir>/config.json`（配合 `project add / list / remove` CLI）明确配置纳入管理的项目路径（支持多目录/worktree）与参与的 Agent 列表；**未配置的项目或未勾选的 Agent 彻底不可见**（不采集、不入库、不烧模型、不注入），保障隐私与额度安全。
-- **冷启动零盲飞**：项目存在 `OVERVIEW.md` 时，后台维护一份项目级冷启动基线；新会话首次触发 `SessionStart` / `PreInvocation` 且 `cwd` 命中已配置项目时，直接 0 等待领取并记防重，无需等到第 2 轮。
-- **`OVERVIEW.md` 无损防膨胀**：不粗暴截断，当 `OVERVIEW.md` 超过约 5,000 字符时，引导 Unus 将历史/模块长细节下沉至专题文档，在 `OVERVIEW.md` 中完整保留生效中的核心目标、硬约束与专题索引，确保不牺牲效果。
+SQLite holds eight core tables in seven groups for cursors, normalized events, file access, knowledge indexes and the delivery ledger. Five types of project Markdown documents live outside the target repository. Each short task starts with an empty context, bounded read-only evidence retrieval and a hard token budget of 4K for lightweight decisions or 12K for curation. This limits growth and summary drift over time.
 
----
+See the [data model](design/unified-data-model.md) and [architecture](design/unus-architecture.md).
 
-## D8. 多基准评估驱动的核心交付与记忆纯度基线（已定）
-- **可信中立的注入信封（防 Prompt Injection 误判）**：统一使用 `<unus-note id="..." fp="..." source="local-project-memory">` 信封，在头部明确说明来自 Unus 外部记忆库而非仓库文件、且新版本覆盖旧版本；严禁将内部记忆文件名（`decisions.md` / `OVERVIEW.md` / `index.md`）当作仓库文件引用或暴露给目标 Agent。
-- **低延迟整理与原子作废**：仅对已完结轮次（`turn.complete`）触发整理，避免未完结 `user_input` 占锁；预注入 `OVERVIEW.md` 与 `decisions.md`（≤6,000B）、采用 8 位短出处 `(ref: xxxxxxxx)` 压缩文档体积、跳过写入后的无意义确认轮次，并为 OpenAI 推理模型默认 `reasoning.effort = "low"`（支持 `UNUS_OPENAI_REASONING_EFFORT` 覆盖）；任意文档写入同事务原子作废该项目所有未领取的旧 `ready` Brief；`claim` 在同项目整理/简报进行中时通过前导空白保活并短时等待（最多 7s，Hook 首字节超时 500ms，离线仍 <100ms 静默退出）。
-- **契约保真与信号纯度**：`curate` 严禁将单会话私有分工范围记为全局约束，更新专题文档时非破坏性保留其他会话仍生效的契约并逐字保留请求头/端点/字段名/错误码；`briefSession` 严禁复读目标会话自身的 `recent`，上限放宽至 1,000 字符（冷启动 700 字符）以完整传递多字段契约修订；后台推理推荐使用完整版 `gpt-5.4` 以避免小模型在复杂 `supersede` 时序上的反转。
+## D6. Push and pull by host (accepted)
 
----
+**Push** is primary. The background agent detects changes, decides what matters and prepares context before the next model request. **Pull** lets agents investigate decisions, other sessions and file history through focused `TurnView` results or document entries, avoiding raw transcript noise and dependence on vector similarity.
 
-## D9. 桌面端 App 架构（Electron 薄壳 + 本地回环控制面 API/SSE，已定）
-- **形态与解耦**：核心库（`src/`）继续保持零外部运行依赖；新增轻量 `node:http` 回环控制面（`127.0.0.1` + Token 鉴权 + SSE 实时事件流，端口/地址写入 `<dataDir>/run/ui.json`）。桌面端放在独立 `desktop/` 子目录（Electron 薄壳 + `electron-builder` 双平台 Windows/macOS 打包），提供系统托盘常驻、原生目录选择器与自动托管/连接本地 Daemon。
-- **视觉与可视化基线**：严格采用 DevTools / Honeycomb 风格的克制中性深色实时多泳道轨迹（4 Agent + Unus 实时生长时间轴，直观展示回合、采集、整理、作废、简报待领取/已领取生命周期）+ 下方活动/简报/采集轮次与实时记忆文档编辑双栏；严禁发光圆球或装饰性科幻动效。
+All adapters share local daemon IPC.
 
----
+| Host | Push | Pull |
+| --- | --- | --- |
+| Claude Code | Thin global `SessionStart` and `UserPromptSubmit` hooks | Local stdio MCP via `~/.claude.json` |
+| Codex | Global `hooks.json` with `/hooks` trust | Local stdio MCP via `~/.codex/config.toml` |
+| OpenCode | Global ESM plugin using `experimental.chat.system.transform` | Native plugin `tool` registration or MCP |
+| Antigravity | Global `hooks.json` with `PreInvocation` and `SessionStart`, pending live verification | Local stdio MCP via `~/.gemini/config/mcp_config.json` |
 
-## D10. 四个智能体的推送与按需查询（已实现）
+Provide `unus query` as a universal CLI fallback.
 
-- Claude Code、Codex 和 Antigravity 通过 Hook 领取简报。OpenCode v1 插件通过 `experimental.chat.system.transform` 注入简报，并提供列出文档、读取文档和搜索历史三个原生工具。
-- 四个宿主共用零外部运行依赖的 stdio MCP 服务。除上述三项操作外，MCP 还可列出最近会话。推送依赖运行中的守护进程，查询可直接读取本地数据。
-- 查询层每次调用都重新核对项目授权和宿主智能体白名单，并对返回的文本进行密钥脱敏。撤销项目授权后，后续查询即被拒绝。
-- 桌面端 Hook / MCP 抽屉按宿主展示可复制的推送和查询配置，与 CLI 的 `hooks-config`、`mcp-config` 共用生成逻辑。用户自行合并到宿主配置。
+## D7. Opt-in access, cold starts and overview size (accepted)
 
-## D11. 品牌定名为 Unus
+Configure project paths, including multiple directories or worktrees, and participating agents in `<dataDir>/config.json` via `project add`, `list` and `remove`. Unlisted projects and unselected agents stay invisible. They incur no collection, storage, inference or injection.
 
-项目从 Context Agent 更名为 **Unus**。名字取自荣格讨论的 *Unus Mundus*（一个世界），也借用了“集体潜意识”的意象。不同的 Coding Agents 各有独立的会话，却能共享同一项目中积累的经验与决策。
+When `OVERVIEW.md` exists, maintain a project baseline in the background. A new session whose `cwd` matches can immediately claim it at the first `SessionStart` or `PreInvocation`. Record the claim to prevent duplicates.
 
-英文标语为 “The collective unconscious for your coding agents.”，中文标语为“为你的 Coding Agents 打造的集体潜意识。”。命令、包名和 MCP 服务名统一为 `unus`，默认数据目录为 `~/.unus`，环境变量使用 `UNUS_` 前缀。
+Above roughly 5,000 characters, move historical and module details to topic documents without truncation. Keep all active goals, hard constraints and the topic index in the overview.
+
+## D8. Delivery and memory quality after benchmarking (accepted)
+
+Use a neutral `<unus-note id="..." fp="..." source="local-project-memory">` envelope to reduce false prompt-injection alarms. Identify the external Unus memory store and explain that newer notes supersede older ones. Never expose internal `decisions.md`, `OVERVIEW.md` or `index.md` as repository files to the target agent.
+
+- Curate only `turn.complete` so unfinished `user_input` cannot hold the lock. Supply `OVERVIEW.md` and `decisions.md` (up to 6,000 bytes) up front. Use eight-character citations such as `(ref: xxxxxxxx)`. Skip confirmation turns after writes. OpenAI reasoning models default to `reasoning.effort = "low"`, overridable via `UNUS_OPENAI_REASONING_EFFORT`.
+- Any document write atomically invalidates all unclaimed `ready` briefs for that project in the same transaction. During project curation or briefing, `claim` sends leading whitespace as a keepalive and waits up to seven seconds. The hook has a 500 ms first-byte timeout and exits silently in under 100 ms offline.
+- `curate` keeps session assignments local, preserves other sessions' active contracts and copies headers, endpoints, field names and error codes exactly. `briefSession` must never repeat the target's `recent`. Allow 1,000 characters per brief (700 on cold start) for multi-field changes. Prefer full `gpt-5.4` for background inference because smaller models sometimes reverse the order of superseding decisions.
+
+## D9. Desktop architecture (accepted)
+
+Keep `src/` free of external runtime dependencies. A `node:http` control API binds to `127.0.0.1`, authenticates with a token and streams live events via SSE. Write the address and port to `<dataDir>/run/ui.json`. The separate `desktop/` Electron shell uses `electron-builder` for Windows and macOS. It provides a persistent tray, native directory picker and automatic local daemon startup or connection.
+
+Use a restrained dark DevTools/Honeycomb-style live trace. Five lanes show four agents and Unus over time, including turns, ingestion, curation, invalidation and transitions from ready to claimed. Below, pair activity, briefs and ingested turns with a live memory editor. Avoid glowing orbs and decorative science-fiction animations.
+
+## D10. Push and on-demand queries for all four agents (implemented)
+
+Claude Code, Codex and Antigravity claim briefs through hooks. The OpenCode v1 plugin injects through `experimental.chat.system.transform` and supplies three native tools to list documents, read documents and search history.
+
+All four share a stdio MCP service with no external runtime dependencies. MCP also lists recent sessions. Push requires the daemon. Queries can read local data directly. Each call rechecks project authorization and the host allowlist and redacts secrets from results. Revocation blocks subsequent calls.
+
+The desktop Hooks & MCP drawer uses the same generators as `hooks-config` and `mcp-config`. Users copy the per-host push and query snippets and merge them into host configuration themselves.
+
+## D11. Rename Context Agent to Unus
+
+The name **Unus** draws on Jung's discussion of *Unus Mundus* (one world) and the collective unconscious. Agents work in separate sessions while sharing project experience and decisions.
+
+The tagline is “The collective unconscious for your coding agents.” The Chinese README carries its localized equivalent. The command, package and MCP service all use `unus`. Data defaults to `~/.unus` and environment variables use the `UNUS_` prefix.

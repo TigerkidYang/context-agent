@@ -9,6 +9,8 @@ npm install --prefix desktop
 npm --prefix desktop start
 ```
 
+The desktop interface uses English regardless of system language. Project names and document content appear as entered.
+
 The app reads `run/ui.json` under `UNUS_DATA_DIR` or `~/.unus` and verifies the daemon before connecting. Restart any older daemon after upgrading so the file-based renderer can make authenticated requests. A daemon started by the desktop defaults to collection mode unless it inherits `UNUS_LLM_PROVIDER`. Start the CLI with your chosen provider first to enable model-backed curation and briefing.
 
 Closing the window hides it to the tray. Quitting the desktop leaves the independent daemon running. To stop it, quit the desktop and run `node dist/cli.js stop`, adding `--data-dir <directory>` for a custom location.

@@ -109,7 +109,7 @@ function mock(req: Request): Pick<Reply, 'text' | 'toolCalls'> {
   const path = 'decisions.md';
   if (turn) {
     const intent = turn.intent.at(-1)?.replace(/^\[.*?\] /, '') ?? '';
-    if (!/决定|必须|统一|禁止|改为|确定|拍板|decided|must/i.test(intent)) return done;
+    if (!/decided|must|standardize|forbid|switch to|confirmed/i.test(intent)) return done;
     const fact = intent.slice(0, 180);
     if (overview.includes(fact)) return done;
     const exists = decisions === undefined && docs.includes(path);
@@ -118,17 +118,17 @@ function mock(req: Request): Pick<Reply, 'text' | 'toolCalls'> {
     return { text: '', toolCalls: [
       { id: 'decision', name: 'write_doc', args: {
         path,
-        content: (decisions ?? results[0]?.content ?? '# 决策') + '\n- ' + fact + ' (' + turn.sessionId + ')',
+        content: (decisions ?? results[0]?.content ?? '# Decisions') + '\n- ' + fact + ' (' + turn.sessionId + ')',
       } },
       { id: 'overview', name: 'write_doc', args: {
         path: 'OVERVIEW.md',
-        content: (overview || '# 项目总览\n[决策](decisions.md)') + '\n- ' + fact,
+        content: (overview || '# Project overview\n[Decisions](decisions.md)') + '\n- ' + fact,
       } },
     ] };
   }
   const intent = recent?.at(-1)?.intent.join(' ') ?? '';
   const coldStart = agent === 'antigravity' && !recent?.length;
-  if (!overview || (!intent && !coldStart) || /无关|天气|你好|谢谢|unrelated/i.test(intent)) return done;
+  if (!overview || (!intent && !coldStart) || /weather|hello|thanks|unrelated/i.test(intent)) return done;
   const content = overview.trim().split('\n').at(-1).slice(0, 350);
   if (!content || received.some((s: string) => s.includes(content))) return done;
   if (!results.length) return call('read_doc', { path: 'OVERVIEW.md' });

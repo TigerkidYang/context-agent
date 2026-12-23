@@ -10,6 +10,10 @@ npm run typecheck && npm test
 
 Rebuild after changing TypeScript. The test suite builds automatically. Use synthetic transcripts and an isolated `--data-dir` for manual checks. Keep core runtime dependencies at zero.
 
+## Repository language
+
+Write tracked content in English. The only exceptions are `README.zh-CN.md` and its single language link in `README.md`. Run `node test/check-english.mjs` to check tracked files for CJK characters before submitting changes.
+
 ## Desktop
 
 Install Chrome or set `CHROME_PATH` to its executable. After building the core, run

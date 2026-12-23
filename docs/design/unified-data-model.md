@@ -1,20 +1,20 @@
-# Unus v1 统一数据模型（精简定稿）
+# Unus v1 unified data model
 
-本文定义采集、归一化、增量消费与本地存储契约，配套[系统架构](unus-architecture.md)。所有四家平台映射严格基于 [2026-12-14 本机实测](../research/comparison.md)。
+This specification covers ingestion, normalization, incremental consumption and local storage. See the [architecture](unus-architecture.md) and [local tests of all four hosts on 2026-12-14](../research/comparison.md).
 
 ---
 
-## 1. 三层数据粒度
+## 1. Three levels of detail
 
-| 粒度 | 定位 | 作用 |
+| Level | Representation | Purpose |
 |---|---|---|
-| **SourceRef（来源指针）** | 宿主文件位置 / SQLite 主键 + 内容散列 | 追溯原始记录，不复制第二份全量 transcript |
-| **Event（逻辑事件）** | 规范化后的单条行为（用户输入、回复、工具、文件变更等），带稳定 `id` 与增量 `seq` | 屏蔽四家格式差异，支持原地修订（UPSERT）与增量消费 |
-| **TurnView / Digest（可读回合）** | 按回合聚合的高信噪比视图（意图 + 关键动作 + 结论/失败） | 给 Unus 阅读的输入格式，绝不把原始噪声流直接塞给模型 |
+| **SourceRef** | Host file position or SQLite primary key plus content hash | Trace a record without copying the full transcript |
+| **Event** | Normalized input, reply, tool action or file change with stable `id` and increasing `seq` | Unify host formats, upsert revisions and consume changes incrementally |
+| **TurnView / Digest** | A turn's intent, key actions, conclusions and failures | Give Unus focused evidence without the raw event stream |
 
 ---
 
-## 2. 核心 TypeScript 类型
+## 2. Core TypeScript types
 
 ```ts
 export type Agent = 'claude' | 'codex' | 'antigravity' | 'opencode';
@@ -30,7 +30,7 @@ export type Activity =
 export interface Project {
   id: string;                  // SHA-256(kind + normalizedAnchor)
   kind: 'git' | 'directory';
-  anchorPath: string;          // Git common-dir 或非 Git 根目录（规范化路径）
+  anchorPath: string;          // Canonical Git common directory or non-Git root
   worktrees: {
     id: string;
     rootPath: string;
@@ -42,22 +42,22 @@ export interface Session {
   id: string;                  // SHA-256(agent + profileRoot + nativeId + lane)
   agent: Agent;
   nativeId: string;
-  lane: string;                // 'main' 或子代理标识
+  lane: string;                // 'main' or subagent ID
   projectId: string | null;
   worktreeId: string | null;
   cwd: string | null;
-  workspaceRoots: string[];    // 多根工作区列表（如 Antigravity）
-  parentSessionId?: string;    // 确认的父子 / fork 关系
+  workspaceRoots: string[];    // Workspace roots for multi-root hosts such as Antigravity
+  parentSessionId?: string;    // Confirmed parent or fork relationship
   activity: Activity;
-  epoch: number;               // clear / compact 后递增，用于重评认知
+  epoch: number;               // Increment after clear or compaction to reassess context
   lastEventAt: number | null;
-  focus: SessionFocus;         // 当前工作焦点（精简工作记忆）
+  focus: SessionFocus;         // Compact working memory
 }
 
 export interface SessionFocus {
-  intent: string;              // 最近 1-3 轮的核心目标
-  topics: string[];            // 关联主题（上限 16）
-  files: string[];             // 近期读写的关键文件相对路径（上限 32）
+  intent: string;              // Primary goal of the last 1–3 turns
+  topics: string[];            // Up to 16 related topics
+  files: string[];             // Up to 32 relative paths recently read or written
   updatedAt: number;
 }
 
@@ -74,21 +74,21 @@ export type EventKind =
   | 'error';
 
 export interface FileTouch {
-  path: string;                // 相对 worktree 根的规范路径
+  path: string;                // Normalized path relative to the worktree root
   op: 'read' | 'write' | 'delete' | 'unknown';
   evidence: 'intent' | 'reported' | 'verified';
 }
 
 export interface SourceRef {
   sourceId: string;
-  locator: string;             // 例如 "jsonl:offset:len" 或 "sqlite:table:pk"
+  locator: string;             // Examples include jsonl:offset:len and sqlite:table:pk
   hash: string;
 }
 
 export interface UnifiedEvent {
-  id: string;                  // 稳定逻辑 ID：SHA-256(sessionId + nativeKey + slot)
-  rev: number;                 // 内容发生实质修订时递增
-  seq: number;                 // 本地自增消费游标
+  id: string;                  // Stable logical ID = SHA-256(sessionId + nativeKey + slot)
+  rev: number;                 // Increment on substantive content changes
+  seq: number;                 // Locally increasing consumer cursor
   sessionId: string;
   agent: Agent;
   projectId: string | null;
@@ -100,9 +100,9 @@ export interface UnifiedEvent {
   visibility: 'digest' | 'evidence' | 'index' | 'quarantine';
   occurredAt: number | null;
   observedAt: number;
-  text?: string;               // 脱敏并限长（正文 <=16KiB，工具结果 <=2KiB）
+  text?: string;               // Redacted and limited to 16 KiB for text or 2 KiB for tool results
   files: FileTouch[];
-  meta: Record<string, unknown>; // 白名单元数据（model、exitCode、callId、usage 等）
+  meta: Record<string, unknown>; // Allowed metadata such as model, exitCode, callId and usage
   refs: SourceRef[];
 }
 
@@ -110,62 +110,62 @@ export interface TurnView {
   sessionId: string;
   turnId: string;
   complete: boolean;
-  intent: string[];            // 可信用户意图（附 eventId）
-  actions: string[];           // 合并后的关键文件/命令动作
-  outcomes: string[];          // 结论、测试结果或失败摘要
-  eventIds: string[];          // 供追溯的原始事件 ID
+  intent: string[];            // Trusted user intent with event IDs
+  actions: string[];           // Consolidated file and command actions
+  outcomes: string[];          // Conclusions, test results or failure summaries
+  eventIds: string[];          // Original event IDs for provenance
 }
 ```
 
-### 关键建模原则
-- **路径与项目归属（薄 OS 适配层统一处理）**：
-  - Windows 剥离普通 `\\?\` 前缀并统一斜杠与盘符；`file://` URI 仅解码一次（如 `file:///c%3A/...` → `C:/...`）；保留原始大小写；通过 `git -C <cwd> rev-parse --git-common-dir` 与 `--show-toplevel` 区分同一仓库下的多个 linked worktree（共享 `projectId`，各自独立 `worktreeId`）。
-  - 优先取事件内 `cwd` / Hook 传入的 `transcriptPath`，**绝不反解 Claude 编码目录名**。
-- **噪声过滤（可见性分层）**：
-  - `thinking` / `reasoning` 原文、加密块、签名、凭据、超长原始工具 stdout、计费心跳全部归入 `index` 或裁剪，**永不直接喂给 Unus**。
-  - `origin === 'injected'` 的回声事件只做审计记录，绝不进入 `digest`。
+### Modeling rules
+- **Path and project identity** belong in a thin OS adapter.
+  - On Windows strip the ordinary `\\?\` prefix, normalize separators and drive letters, and preserve path case. Decode `file://` URIs once (`file:///c%3A/...` becomes `C:/...`). Use `git -C <cwd> rev-parse --git-common-dir` and `--show-toplevel` to distinguish linked worktrees sharing a `projectId` but having distinct `worktreeId` values.
+  - Prefer the event's `cwd` or hook's `transcriptPath`. Never reverse-engineer Claude directory names.
+- **Visibility** controls what reaches the model.
+  - Index or trim raw `thinking` and `reasoning`, encrypted blocks, signatures, credentials, long tool stdout and billing heartbeats. Never send these directly to Unus.
+  - Keep `origin === 'injected'` echoes for auditing only. Exclude them from `digest`.
 
 ---
 
-## 3. 四家适配器精确映射规则
+## 3. Host adapter mappings
 
-严格落实 [调研对比](../research/comparison.md) 发现的四家核心差异：
+These rules follow the [host comparison](../research/comparison.md).
 
-### 3.1 Claude Code（`~/.claude/projects/<encoded>/<id>.jsonl`）
-- 递归扫描子目录识别 `<id>/subagents/agent-<id>.jsonl`，按行内 `sessionId` + `agentId` + `isSidechain` 确定 `lane`。
-- **`role=user` 拆分**：`message.content` 为数组时逐块分类——`tool_result` 映射为 `kind='tool_result'`（不作为用户输入）；排除 `isMeta` / `isCompactSummary`；剩余可信文本才映射为 `user_input`。
-- **助手多行保留**：同一生成可跨多行共享 `message.id`，必须以 `uuid + 块下标` 为稳定键，不得按 `message.id` 覆盖。
-- **防回环天然特征**：`attachment.type === 'hook_additional_context'`、`hook_success` 及 `system.hookAdditionalContext` 直接标记为 `origin='injected'` / `visibility='index'`。
+### 3.1 Claude Code (`~/.claude/projects/<encoded>/<id>.jsonl`)
+- Recursively find `<id>/subagents/agent-<id>.jsonl`. Derive `lane` from each row's `sessionId`, `agentId` and `isSidechain`.
+- For `role=user`, classify each `message.content` array block. Map `tool_result` to `kind='tool_result'`, exclude `isMeta` and `isCompactSummary`, and accept only remaining trusted text as `user_input`.
+- Multiple assistant rows can share one generation's `message.id`. Key by `uuid` and block index to preserve every row.
+- Mark `attachment.type === 'hook_additional_context'`, `hook_success` and `system.hookAdditionalContext` as `origin='injected'` and `visibility='index'`.
 
-### 3.2 Codex（`state_5.sqlite` + `thread_history_1.sqlite` + `rollout-*.jsonl`）
-- **三源互补（核心约束）**：实测 1,153 条 threads 中仅 24 个 JSONL 文件留存，**严禁只扫 JSONL**。
-  - `state_5.sqlite`（只读 WAL）：建会话目录、取 `cwd`（去 `\\?\`）、`git` 快照与 `thread_spawn_edges` 父子关系。
-  - `thread_history_1.sqlite`（只读 WAL）：以 `(thread_id, turn_id, item_id)` 作为权威事件键读取历史与结构化 item（`userMessage`、`agentMessage`、`commandExecution`、`fileChange`、`mcpToolCall`）。
-  - `rollout-*.jsonl`：补齐在途未落库事件与 legacy 会话；同一 `item_id` 与 SQLite 命中时合并 `refs`，不重复生成事件。
-- **防回环**：Hook 注入写为 `role=developer`，`steer` 写为 `role=user`，**无专用来源字段**，必须经由本地发送指纹表过滤。
+### 3.2 Codex (`state_5.sqlite` + `thread_history_1.sqlite` + `rollout-*.jsonl`)
+- **Combine three sources.** Only 24 JSONL files survived for 1,153 threads.
+  - Read `state_5.sqlite` in read-only WAL mode for the session catalog, `cwd` (strip `\\?\`), Git snapshots and `thread_spawn_edges` relationships.
+  - Read `thread_history_1.sqlite` in read-only WAL mode. Use `(thread_id, turn_id, item_id)` as the authoritative key for history and structured `userMessage`, `agentMessage`, `commandExecution`, `fileChange` and `mcpToolCall` items.
+  - Use `rollout-*.jsonl` for in-flight events and legacy sessions. Merge `refs` when SQLite already has the `item_id`.
+- Hook injections appear as `role=developer` and `steer` as `role=user`. Neither has a dedicated origin field. Filter both with local delivery fingerprints.
 
-### 3.3 Antigravity（`~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` + 两级 SQLite）
-- 以 `conversation_summaries.db` 获取 `workspace_uris`（JSON 数组，解码 `file://`）、`status`、`not_fully_idle`、`parent_conversation_id`。
-- `conversations/<id>.db` 的 `steps` 仅用作变化唤醒信号（不解析私有 BLOB）。若 `steps` 领先于 JSONL，延迟 1–2 秒补读 JSONL，绝不伪造正文。
-- **重复 `step_index` 处理**：实测存在同一 `step_index` 出现多行（甚至两个 `DONE`）。以 `(conversationId, step_index, type)` 为逻辑键，内容相同仅补 `refs`，状态推进（`RUNNING → DONE`）原地修订 `rev+1`；同 `step_index` 出现不同 `DONE` 正文时按偏移分槽保留，不盲目丢弃。
-- `USER_INPUT` 且 `source === 'USER_EXPLICIT'` 才视为 `user_input`；`GENERIC` 不强行伪造 `tool_result`；`SYSTEM_MESSAGE` 归入 `index`。
+### 3.3 Antigravity (`~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` and two SQLite layers)
+- Read `workspace_uris` (JSON array of encoded `file://` URIs), `status`, `not_fully_idle` and `parent_conversation_id` from `conversation_summaries.db`.
+- Use `steps` in `conversations/<id>.db` only as a change signal. Leave private BLOBs opaque. If steps lead JSONL, retry JSONL after 1–2 seconds. Never invent content.
+- A `step_index` can recur even with two `DONE` rows. Key by `(conversationId, step_index, type)`. Merge `refs` for identical content and increment `rev` in place for `RUNNING → DONE`. Keep distinct completed bodies in separate offset slots.
+- Accept only `USER_INPUT` with `source === 'USER_EXPLICIT'` as `user_input`. Never infer `tool_result` from `GENERIC`. Index `SYSTEM_MESSAGE`.
 
-### 3.4 OpenCode（`~/.local/share/opencode/opencode.db`，只读 WAL）
-- 联接 `session` → `message` → `part`，以 `(session_id, message_id, part.id)` 作为稳定逻辑键；按 `(time_updated, id)` 回看 5 秒重叠窗口增量拉取，`part` 原地流式更新直接 UPSERT 升 `rev`。
-- `event` 表仅作变更通知参考，**不把 `event.data` 重复当作消息正文**。
-- `project.id` 可能来自 remote 或 `global`，项目归属以 `session.directory` + 实际 Git 探测为准。
-- **防回环**：`experimental.chat.system.transform` 注入内容不落库（靠本地交付表独立记账）；`chat.message` 改写会落入 `part`/`event`，因此 v1 **禁止**通过 `chat.message` 改写用户正文。
+### 3.4 OpenCode (`~/.local/share/opencode/opencode.db`, read-only WAL)
+- Join `session` → `message` → `part` using `(session_id, message_id, part.id)` for identity. Poll by `(time_updated, id)` with a five-second overlap. Upsert streamed changes to `part` and increment `rev`.
+- Use `event` for change notifications only. Reading `event.data` as message content duplicates records.
+- Determine ownership from `session.directory` and Git inspection because `project.id` can derive from a remote or be `global`.
+- Track `experimental.chat.system.transform` deliveries locally because the host does not persist them. v1 forbids rewriting user text through `chat.message`, which persists changes in `part` and `event`.
 
 ---
 
-## 4. 精简本地存储设计（7 张核心 SQLite 表）
+## 4. Local storage (seven groups of tables)
 
-默认数据目录 `~/.unus/`（当前用户可读写，位于所有目标项目之外），使用 Node.js 22+ 内置 `node:sqlite`（自有库开启 WAL + `foreign_keys = ON`）。
+Use `~/.unus/` outside target projects with access restricted to the current user. Use Node.js 22+ built-in `node:sqlite` and enable WAL and `foreign_keys = ON` on the Unus database.
 
 ```sql
 PRAGMA foreign_keys = ON;
 
--- 1. 项目与工作树
+-- 1. Projects and worktrees
 CREATE TABLE projects (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL,                  -- 'git' | 'directory'
@@ -181,7 +181,7 @@ CREATE TABLE worktrees (
   UNIQUE(project_id, root_path)
 );
 
--- 2. 会话与当前工作焦点（合并原 workspace 与 awareness）
+-- 2. Sessions and current focus (formerly workspace and awareness)
 CREATE TABLE sessions (
   id TEXT PRIMARY KEY,
   agent TEXT NOT NULL,
@@ -199,7 +199,7 @@ CREATE TABLE sessions (
 );
 CREATE INDEX idx_sessions_project ON sessions(project_id, activity, last_event_ms);
 
--- 3. 采集来源与增量游标
+-- 3. Ingestion sources and incremental cursors
 CREATE TABLE sources (
   id TEXT PRIMARY KEY,
   agent TEXT NOT NULL,
@@ -210,10 +210,10 @@ CREATE TABLE sources (
   UNIQUE(agent, path)
 );
 
--- 4. 统一逻辑事件（UPSERT 最新修订，seq 驱动增量消费）
+-- 4. Logical events (upsert the latest revision and consume by seq)
 CREATE TABLE events (
   id TEXT PRIMARY KEY,
-  seq INTEGER UNIQUE NOT NULL,         -- 由单写者分配的全局单调递增序号
+  seq INTEGER UNIQUE NOT NULL,         -- Globally increasing sequence assigned by the sole writer
   rev INTEGER NOT NULL DEFAULT 1,
   session_id TEXT NOT NULL REFERENCES sessions(id),
   project_id TEXT REFERENCES projects(id),
@@ -233,7 +233,7 @@ CREATE TABLE events (
 CREATE INDEX idx_events_project_seq ON events(project_id, seq);
 CREATE INDEX idx_events_session_turn ON events(session_id, turn_id, seq);
 
--- 5. 文件触达索引（用于 O(1) 检测跨 Session 文件碰撞）
+-- 5. File access index for O(1) cross-session collision checks
 CREATE TABLE file_touches (
   worktree_id TEXT NOT NULL REFERENCES worktrees(id),
   path TEXT NOT NULL,
@@ -245,7 +245,7 @@ CREATE TABLE file_touches (
 );
 CREATE INDEX idx_touches_path ON file_touches(worktree_id, path, observed_ms);
 
--- 6. 项目知识轻量索引（正文存 Markdown，此表可随时从 Markdown 重建）
+-- 6. Project knowledge index, rebuildable from Markdown bodies
 CREATE TABLE knowledge_items (
   project_id TEXT NOT NULL REFERENCES projects(id),
   item_id TEXT NOT NULL,
@@ -253,7 +253,7 @@ CREATE TABLE knowledge_items (
   kind TEXT NOT NULL,                  -- decision | fact | failure | question | work
   status TEXT NOT NULL,                -- active | conflict | superseded
   relpath TEXT NOT NULL,
-  worktree_id TEXT,                    -- NULL 表示全项目适用
+  worktree_id TEXT,                    -- NULL applies to the whole project
   files_json TEXT NOT NULL DEFAULT '[]',
   topics_json TEXT NOT NULL DEFAULT '[]',
   refs_json TEXT NOT NULL DEFAULT '[]',
@@ -261,16 +261,16 @@ CREATE TABLE knowledge_items (
   PRIMARY KEY (project_id, item_id)
 );
 
--- 7. 预编译注入包 + 交付状态 + 防回环账本（合一）
+-- 7. Precompiled injection packages, delivery state and loop prevention
 CREATE TABLE injections (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(id),
   session_id TEXT NOT NULL REFERENCES sessions(id),
   epoch INTEGER NOT NULL,
   state TEXT NOT NULL,                 -- ready | claimed | echoed | expired | invalidated
-  fingerprint TEXT NOT NULL,           -- 包级防回环指纹
-  fact_keys_json TEXT NOT NULL,        -- 包含的去重事实键列表
-  body TEXT NOT NULL,                  -- 渲染好的最终注入文本
+  fingerprint TEXT NOT NULL,           -- Package fingerprint for loop detection
+  fact_keys_json TEXT NOT NULL,        -- Fact keys for deduplication
+  body TEXT NOT NULL,                  -- Final rendered injection text
   created_ms INTEGER NOT NULL,
   expires_ms INTEGER NOT NULL,
   claimed_ms INTEGER
@@ -279,7 +279,7 @@ CREATE INDEX idx_injections_ready ON injections(session_id, epoch, state);
 CREATE INDEX idx_injections_fp ON injections(fingerprint);
 ```
 
-### 存储与消费边界
-- **单写者原则**：只有本地常驻 Daemon 写 `state.sqlite` 与项目 Markdown；Hook 进程绝不直接写库。
-- **去重与幂等**：采集提交前计算 `semantic_hash`；若逻辑事件已存在且语义未变，仅合并 `refs_json`，不递增 `seq` 或触发推理。
-- **增量消费**：每个项目的文档整理与注入评估记录各自已消费的 `last_seq`，处理完成并落盘后再推进水位。
+### Storage and consumption boundaries
+- Only the resident daemon writes `state.sqlite` and project Markdown. Hooks never write directly.
+- Compute `semantic_hash` before committing. If an existing event has unchanged semantics, merge `refs_json` without advancing `seq` or triggering inference.
+- Track separate `last_seq` cursors per project for curation and injection evaluation. Advance only after persisting the results.
