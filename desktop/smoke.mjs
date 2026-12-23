@@ -117,7 +117,7 @@ async function openPage(connection) {
     JSON.stringify(repo) +
     ',copyText:text=>window.copied=text};window.confirm=()=>true';
   await call('Page.addScriptToEvaluateOnNewDocument', { source });
-  await call('Page.navigate', { url: new URL('./renderer/index.html', import.meta.url).href });
+  await call('Page.navigate', { url: new URL('./renderer/index.html?lang=zh', import.meta.url).href });
   await until(() => loaded, 'renderer navigation');
   async function evaluate(expression) {
     const { result, exceptionDetails } = await call('Runtime.evaluate', {
@@ -178,6 +178,12 @@ try {
   const wait = (expr) => until(() => evaluate(expr), expr);
   const click = (sel) => evaluate('document.querySelector(' + JSON.stringify(sel) + ').click()');
   await wait('!!document.querySelector("#first")');
+  await click('#langBtn');
+  assert.equal(await evaluate('document.documentElement.lang'), 'en');
+  assert.equal(await evaluate('localStorage.getItem("unus.lang")'), 'en');
+  assert.equal(await evaluate('document.querySelector("#docsBtn").textContent'), 'Docs (0)');
+  assert.doesNotMatch(await evaluate('document.body.innerText'), /\p{Script=Han}/u);
+  await click('#langBtn');
   assert.ok(await evaluate('document.querySelector("#daemonBtn").title.includes("mock")'));
   assert.ok(await evaluate(`(async () => {
     const stale = stream;
@@ -292,6 +298,10 @@ try {
   assert.equal(await evaluate('document.querySelector("#docTree").firstElementChild.dataset.doc'), 'OVERVIEW.md');
   await click('#editBtn');
   await evaluate('document.querySelector("#ed").value="# Summary\\n- First"');
+  await click('#langBtn');
+  assert.equal(await evaluate('document.querySelector("#ed").value'), '# Summary\n- First');
+  assert.equal(await evaluate('document.querySelector("#editBtn").textContent'), 'Save');
+  await click('#langBtn');
   await click('#editBtn');
   await wait('document.querySelector("#doc")?.textContent.includes("First")');
   assert.equal(
@@ -358,6 +368,10 @@ try {
   await wait('!!document.querySelector(".br-row .s-echoed")');
   await wait('!!document.querySelector("#briefMeta .s-echoed")');
   await wait('panel.getBoundingClientRect().right<=innerWidth+1');
+  await click('#langBtn');
+  assert.equal(await evaluate('document.querySelector("#briefMeta .s-echoed").textContent'), 'Delivered');
+  assert.equal(await evaluate('document.querySelector(".payload pre").textContent'), claim.body);
+  await click('#langBtn');
   await capture('-brief');
   await click('#closePanel');
   await closed();

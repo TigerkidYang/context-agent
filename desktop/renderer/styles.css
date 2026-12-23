@@ -216,7 +216,12 @@ body[data-platform='darwin'] .brand span {
   flex: none;
   height: 32px;
 }
+#langBtn {
+  font: 11px var(--mono);
+  color: var(--fg2);
+}
 footer {
+  grid-template-columns: minmax(0, 1fr) auto;
   margin-top: auto;
   border-top: 1px solid var(--line);
   display: grid;
@@ -224,6 +229,7 @@ footer {
   gap: 6px;
 }
 #daemonBtn {
+  grid-column: 1 / -1;
   background: var(--bg2);
   border-radius: 18px;
   height: 34px;
@@ -235,6 +241,8 @@ footer {
   display: none;
 }
 #model {
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--fg2);
   font: 11px var(--mono);
 }
@@ -1328,6 +1336,11 @@ button:disabled {
     grid-template-columns: 64px 70px 78px 50px minmax(0, 1fr);
   }
 }
+@container (width < 960px) {
+  :lang(en) .legend {
+    display: none;
+  }
+}
 @container (width < 870px) {
   .legend {
     display: none;
@@ -1363,6 +1376,14 @@ button:disabled {
 @container (width < 470px) {
   .stats span:nth-child(n + 3) {
     display: none;
+  }
+}
+html:lang(en) .tr-grid {
+  grid-template-columns: 58px 26px 40px minmax(0, 1fr) 18% 78px;
+}
+@container (width < 640px) {
+  html:lang(en) .tr-grid {
+    grid-template-columns: 58px 26px 40px minmax(0, 1fr) 78px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
