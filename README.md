@@ -1,104 +1,141 @@
-<h1 align="center">Unus</h1>
-
-<p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a></p>
-
 <p align="center">
-  <a href="https://github.com/TigerkidYang/unus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/unus/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
-  <a href="https://github.com/TigerkidYang/unus/actions/workflows/desktop-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/unus/desktop-release.yml?label=Desktop%20Release" alt="Desktop Release"></a>
-  <img src="https://img.shields.io/badge/Node.js-22%2B-43853D" alt="Node.js 22+">
-  <a href="package.json"><img src="https://img.shields.io/badge/Zero%20Core%20Dependencies-2563EB" alt="Zero Core Dependencies"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B" alt="License MIT"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg">
+    <img src="assets/logo-light.svg" width="260" height="56" alt="Unus">
+  </picture>
 </p>
 
-**The collective unconscious for your coding agents.** Unus reads local sessions, keeps project memory in Markdown, and delivers relevant changes when another agent starts work or asks for context.
+<p align="center"><em>The collective unconscious for your coding agents.</em></p>
 
-![Claude Code changes the empty export response to an empty array. Codex receives the updated contract.](assets/hero-sync.webp)
+<p align="center">
+  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-checks-52525b?logo=githubactions&amp;logoColor=white&amp;style=flat-square" alt="CI"></a>
+  <a href=".github/workflows/desktop-release.yml"><img src="https://img.shields.io/badge/Desktop-Release-52525b?logo=electron&amp;logoColor=white&amp;style=flat-square" alt="Desktop Release"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/Node.js-22%2B-387557?logo=nodedotjs&amp;logoColor=white&amp;style=flat-square" alt="Node.js 22+"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/Zero-Core%20Deps-387557?labelColor=424248&amp;style=flat-square" alt="Zero Core Deps"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-52525b?labelColor=424248&amp;style=flat-square" alt="MIT License"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#desktop-app">Desktop App</a> ·
+  <a href="#agent-support">Agent Support</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+![In side-by-side terminals, Claude Code changes the transfer API. Unus passes the new retry contract to a fresh Codex session, which writes tests for mismatched payloads.](assets/hero-sync.webp)
+
+Claude Code changes an API. You open Codex and ask for retry tests. Unus brings the new contract into the session before Codex writes its first assertion.
+
+## Why Unus?
+
+| Without Unus | With Unus |
+| --- | --- |
+| You paste the last conversation into a new agent. | A hook delivers a short project brief at the next supported event. |
+| The reason for a change is buried in a transcript. | Review and edit the decision in a Markdown file. |
+| A test fails and you have to remember which agent changed the contract. | Search session history or follow the handoff in the desktop trace. |
 
 ## Desktop App
 
-Follow four agents and Unus on a five-lane trace. Inspect a brief, review activity, or edit project documents alongside the timeline. This live workspace uses synthetic data.
+![The Unus desktop app traces five lanes, opens a Claude Code to Codex brief, then displays the Markdown tree and transfer API preview.](assets/desktop-demo.webp)
 
-![Desktop workspace with two projects, a pending Codex brief and the Ledger Service document tree](assets/desktop-preview.png)
+Follow four agents and Unus on one timeline. Open a brief to see what Codex received.<br>
+Browse the Markdown tree to inspect the contract behind it. The demo uses synthetic project data.
 
-## Agent support
+## Agent Support
 
-Run each setup command with the `unus` CLI.
+| Agent | Push · hooks and plugins | Pull · on demand |
+| --- | --- | --- |
+| Claude Code | `SessionStart`, `UserPromptSubmit` | stdio MCP |
+| Codex CLI & Desktop | `SessionStart`, `UserPromptSubmit` · requires trust | stdio MCP |
+| Antigravity | `SessionStart`, `PreInvocation` · pending live verification | stdio MCP |
+| OpenCode | v1 plugin · `experimental.chat.system.transform` | Native tools and stdio MCP |
 
-| Agent | Session ingest | Real-time push (hook/plugin) | On-demand pull (MCP/tools) | Setup commands |
-| --- | --- | --- | --- | --- |
-| Claude Code | JSONL | `SessionStart`, `UserPromptSubmit` | stdio MCP | `hooks-config --agent claude`<br>`mcp-config --agent claude` |
-| Codex (CLI & Desktop) | SQLite + JSONL | `SessionStart`, `UserPromptSubmit` (trust required) | stdio MCP | `hooks-config --agent codex`<br>`mcp-config --agent codex` |
-| Antigravity | JSONL + SQLite | `SessionStart`, `PreInvocation` | stdio MCP | `hooks-config --agent antigravity`<br>`mcp-config --agent antigravity` |
-| OpenCode | SQLite (WAL) | v1 plugin · `experimental.chat.system.transform` | Native tools + stdio MCP | `hooks-config --agent opencode`<br>`mcp-config --agent opencode` |
+Push requires a running daemon and host permission. MCP can read stored documents, search history and list recent sessions even when the daemon is offline.
 
-Hook execution depends on the host version and permissions. Antigravity injection still needs live verification.
+## Quick Start
 
-## Quick start
+### 1. Build & register
 
-Use **Node.js 22.22.0 or later** and npm. From the repository root, build the CLI and register a project you want to share. Replace the example path with your own.
+From the repository root, use **Node.js 22.22.0 or later** and npm. Replace the sample path with your project.
 
 ```sh
 npm ci && npm run build
 npm link
-unus project add /workspace/ledger-service --agents claude,codex,antigravity,opencode
-unus project list
+unus project add /workspace/ledger-service --agents claude,codex
 ```
 
-`npm link` exposes the local build on your PATH. To skip linking, use `node dist/cli.js` in place of `unus`. New projects default to all four agents. Narrow the list with `--agents claude,codex`.
+Omit `--agents` to allow all four agents. To skip linking, use `node dist/cli.js` in place of `unus`.
 
-### Start the daemon or Desktop App
+### 2. Run the daemon or desktop app
 
 ```sh
 unus daemon
 ```
 
-The foreground daemon (`unus start` also works) collects sessions by default. For automatic document updates and briefs, configure a [model provider](docs/research/model-providers.md) and start with a provider flag, for example `unus daemon --provider openai-responses` with `OPENAI_API_KEY` set. Check the mode with `unus status` in another terminal.
+The default mode only collects local sessions. **Automatic Markdown updates and briefs require a model.** For example, with `OPENAI_API_KEY` set, start with `unus daemon --provider openai-responses`. Check the active mode with `unus status` in another terminal.
 
-Set `UNUS_DATA_DIR` to override `~/.unus` and `UNUS_UI_PORT` to choose the local UI port. The CLI also reads `UNUS_LLM_PROVIDER`, `UNUS_LLM_MODEL` and `UNUS_LLM_BASE_URL`. Explicit flags take precedence. Use `UNUS_API_KEY` for a custom gateway and `UNUS_OPENAI_REASONING_EFFORT` to override reasoning effort.
+For the desktop app, run `npm ci --prefix desktop && npm start --prefix desktop` from the root. It connects to the running daemon or starts one locally.
 
-Desktop connects to the running daemon or starts one locally. From the repository root, run
-
-```sh
-cd desktop && npm ci && npm start
-```
-
-### Connect a host
+### 3. Connect a host
 
 ```sh
 unus hooks-config --agent codex
 unus mcp-config --agent codex
 ```
 
-Merge the printed snippets into the host configuration or copy them from the Desktop Hook / MCP drawer. Codex MCP uses TOML. All other snippets use JSON. Approve trusted hooks in Codex.
+Merge the printed snippets into the host configuration, then approve the hooks in Codex. Codex MCP uses TOML. Repeat for Claude Code with `--agent claude`. You can also copy snippets from the desktop Hook / MCP drawer.
 
-**Push** needs a running daemon. **Pull** works against stored data even when the daemon stops. MCP lists and reads documents, searches history and lists recent sessions. OpenCode exposes the first three operations as `unus_list_docs`, `unus_read_doc` and `unus_search_history`.
+<details>
+<summary>Storage and local UI</summary>
 
-### Build desktop releases
+Set `UNUS_DATA_DIR` to override the default `~/.unus` directory. Set `UNUS_UI_PORT` to select the local UI port.
 
-After the root build, run these commands from the repository root on each target OS.
+</details>
+
+<details>
+<summary>Model providers and custom gateways</summary>
+
+Set `UNUS_LLM_PROVIDER`, `UNUS_LLM_MODEL` and `UNUS_LLM_BASE_URL` to select the protocol, model and endpoint. Explicit CLI flags take precedence. Use `UNUS_API_KEY` for a custom gateway and `UNUS_OPENAI_REASONING_EFFORT` to adjust reasoning effort. See [provider notes](docs/research/model-providers.md).
+
+</details>
+
+<details>
+<summary>Package the desktop app manually</summary>
+
+After building the core, run these commands from the root on each target OS.
 
 ```sh
 npm ci --prefix desktop
 npm --prefix desktop run package
 ```
 
-Find the Windows NSIS installer or macOS DMG and ZIP files (arm64 and x64) in `desktop/dist/`. The [release workflow](.github/workflows/desktop-release.yml) uploads artifacts on manual runs and `v*` tags.
+Find the Windows NSIS installer or macOS DMG and ZIP files in `desktop/dist/`. The [release workflow](.github/workflows/desktop-release.yml) also builds on manual runs and `v*` tags.
+
+</details>
 
 ## Architecture
 
-Readers normalize local events into SQLite. A configured model reviews completed turns, updates Markdown and prepares session-specific briefs. Hooks claim ready briefs at the next supported event.
+![Local readers feed SQLite and Markdown project memory. Hooks deliver briefs and MCP serves queries.](assets/architecture.svg)
 
-![Local session readers, SQLite index, Markdown memory and push and pull delivery](assets/architecture.svg)
+Unus indexes local sessions in SQLite. A configured model reviews completed turns, updates Markdown and prepares briefs for individual sessions.
 
-## Security & privacy guarantees
+## Security & Privacy
 
-- **100% local-first by default.** Collection and storage run locally under `~/.unus/`. A remote provider receives selected context when enabled. Connected agents may send retrieved text to their own providers.
-- **Opt-in scope.** The daemon uses project paths and agent allowlists. Pull tools recheck access on every request. Standalone `ingest` can import unregistered history.
-- **Local control plane.** HTTP and live events bind to `127.0.0.1` and require a token.
-- **Automatic secret redaction** masks recognized patterns. Treat transcripts, state files and configuration snippets as private.
-- **Echo filtering** uses note markers and fingerprints to keep delivered briefs out of subsequent turn summaries.
+- The daemon limits collection by project path and agent. Pull tools recheck access on every request. Standalone `ingest` can import unregistered history.
+- A remote model receives selected context when enabled. Agents may forward retrieved text to their own providers.
+- The UI binds to `127.0.0.1` and requires a token. Keep transcripts, state and configuration private even with pattern-based redaction.
+- Note markers and fingerprints help keep delivered briefs out of later summaries.
 
-## Documentation & repository map
+## Roadmap
+
+- [ ] Add Cursor and Windsurf adapters
+- [ ] Offer one-line installs via npm and Homebrew
+- [ ] Ship presets for local Ollama models
+- [ ] Sign and notarize macOS builds
+
+## Documentation & Repository Map
 
 | Path | Contents |
 | --- | --- |
