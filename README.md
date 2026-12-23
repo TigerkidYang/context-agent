@@ -129,13 +129,6 @@ Unus indexes local sessions in SQLite. A configured model reviews completed turn
 - The UI binds to `127.0.0.1` and requires a token. Keep transcripts, state and configuration private even with pattern-based redaction.
 - Note markers and fingerprints help keep delivered briefs out of later summaries.
 
-## Roadmap
-
-- [ ] Add Cursor and Windsurf adapters
-- [ ] Offer one-line installs via npm and Homebrew
-- [ ] Ship presets for local Ollama models
-- [ ] Sign and notarize macOS builds
-
 ## Documentation & Repository Map
 
 | Path | Contents |
