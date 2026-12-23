@@ -9,14 +9,15 @@
 <p align="center"><em>为你的 Coding Agents 打造的集体潜意识。</em></p>
 
 <p align="center">
-  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-checks-52525b?logo=githubactions&amp;logoColor=white&amp;style=flat-square" alt="CI"></a>
-  <a href=".github/workflows/desktop-release.yml"><img src="https://img.shields.io/badge/Desktop-Release-52525b?logo=electron&amp;logoColor=white&amp;style=flat-square" alt="Desktop Release"></a>
+  <a href="https://github.com/TigerkidYang/unus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/unus/ci.yml?branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white&amp;style=flat-square" alt="CI"></a>
+  <a href="https://github.com/TigerkidYang/unus/releases/latest"><img src="https://img.shields.io/github/v/release/TigerkidYang/unus?label=Release&amp;logo=electron&amp;logoColor=white&amp;style=flat-square" alt="Release"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/Node.js-22%2B-387557?logo=nodedotjs&amp;logoColor=white&amp;style=flat-square" alt="Node.js 22+"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/Zero-Core%20Deps-387557?labelColor=424248&amp;style=flat-square" alt="Zero Core Deps"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-52525b?labelColor=424248&amp;style=flat-square" alt="MIT License"></a>
 </p>
 
 <p align="center">
+  <a href="https://github.com/TigerkidYang/unus/releases/latest">下载安装包</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#桌面应用">桌面应用</a> ·
   <a href="#智能体支持">智能体支持</a> ·
