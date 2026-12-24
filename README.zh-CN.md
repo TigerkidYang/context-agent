@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-<p align="center"><em>为你的 Coding Agents 打造的集体潜意识。</em></p>
+<p align="center"><em>Unus — 并行编程智能体的集体无意识。</em></p>
 
 <p align="center">
   <a href="https://github.com/TigerkidYang/unus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/unus/ci.yml?branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white&amp;style=flat-square" alt="CI"></a>
@@ -27,22 +27,25 @@
 
 ![左右两个终端中，Claude Code 修改转账接口，Unus 将新的重试规则送入 Codex 新会话，Codex 随即补上请求体不一致时的冲突测试。](assets/hero-sync.webp)
 
-Claude Code 刚改完转账接口。你打开 Codex，只说了一句「给转账接口写重试测试」。在 Codex 写下第一条断言之前，Unus 已经把新的幂等规则送进了会话。
+Claude Code 在改转账接口，Codex 同时在写重试测试。它们看得到同一份代码，却只有一方知道新约定：同一个幂等键配上不同的请求体，接口应返回 `409 Conflict`。
 
 ## 为什么用 Unus？
 
-| 没有 Unus | 使用 Unus |
+资料存得再全，也得先有人想到去查。**可 Codex 怎么知道接口约定刚刚变了？**
+
+荣格用 *Unus Mundus*（一元世界）描述彼此独立的心灵之下共同的现实。Unus 让并行会话也有了这样的共同基础。它优先在本地工作，配置模型后，便能在后台从已完成的对话中提炼出共享的 Markdown 文档，并为受影响的会话准备简报。
+
+| 协作场景 | Unus 如何交接 |
 | --- | --- |
-| 每次换智能体，都要复制上一段对话。 | 宿主触发钩子时，Unus 会送入准备好的项目简报。 |
-| 接口为什么改，要翻聊天记录才知道。 | 打开 Markdown 文档就能查看和修订决策。 |
-| 测试失败了，得先想起来是谁改过接口。 | 搜索会话历史，或在桌面时间线上追踪交接过程。 |
+| Claude Code 修改了重试规则。 | 下次触发支持的钩子时，Codex 就能收到已备好的新规则。 |
+| 任务中途换了工具。 | Claude Code、Codex、Antigravity 和 OpenCode 可以共用一套项目文档，无需复制对话，也不必绑定一家厂商。 |
+| 测试仍按旧规则断言。 | 沿时间线查看简报，核对决策，直接修订共享文档。 |
 
 ## 桌面应用
 
 ![Unus 桌面应用展示五条实时轨迹，在右侧抽屉中打开 Claude Code 发给 Codex 的简报，再展开 Markdown 目录并预览转账接口文档。](assets/desktop-demo.webp)
 
-在同一条时间线上查看四个智能体和 Unus 的活动，点开简报就能看到发给 Codex 的内容。<br>
-切换到 Markdown 目录，查看简报对应的接口约定。演示使用模拟项目数据。
+沿着五条时间轨迹看一次交接。点开简报，查看 Codex 收到了哪条重试规则，再打开共享文档核对转账接口的约定。演示使用模拟项目数据。
 
 ## 智能体支持
 
@@ -118,22 +121,22 @@ Windows NSIS 安装包或 macOS DMG 和 ZIP 文件位于 `desktop/dist/`。[发�
 
 ## 架构
 
-![本地会话经采集后写入 SQLite，项目记忆保存在 Markdown 中。钩子推送简报，MCP 提供按需查询。](assets/architecture.svg)
+![四个本地读取器汇集会话，形成共享索引和 Markdown 文档。钩子或插件送达简报，MCP 提供按需查询。](assets/architecture.svg)
 
-Unus 用 SQLite 索引本地会话。配置模型后，模型会整理已完成的对话轮次，更新 Markdown，并为各个会话生成简报。
+Unus 用 SQLite 索引本地会话。配置模型后，模型会更新共享的 Markdown 文档，对照各会话最近的工作判断变化是否相关。没有新信息时，Unus 可以保持安静。宿主通过钩子或插件领取已备好的简报，智能体也可以通过 MCP 深入查询。
 
 ## 安全与隐私
 
-- 守护进程按项目路径和智能体名单限制采集范围。拉取工具每次请求都会重新检查权限。单独运行 `ingest` 可导入未注册的历史记录。
-- 启用远程模型后，选定的上下文会发送给模型服务商。智能体也可能将读取的内容转发给自己的服务商。
-- 本地界面仅监听 `127.0.0.1`，访问需要令牌。自动脱敏只覆盖可识别的模式，请妥善保管会话、状态文件和配置。
-- Unus 通过标记和指纹识别已送达的简报，减少重复写入。
+- **项目边界。** 守护进程按项目路径和智能体名单限制采集范围。拉取工具每次请求都会重新检查权限。单独运行 `ingest` 可导入未注册的历史记录。
+- **本地优先。** 会话索引和共享文档保存在本地。启用远程模型后，选定的上下文会发送给模型服务商。智能体也可能将读取的内容转发给自己的服务商。
+- **本地访问。** 界面仅监听 `127.0.0.1`，访问需要令牌。自动脱敏可能有遗漏，请妥善保管会话、状态文件和配置。
+- **避免重复。** Unus 通过标记和指纹识别已送达的简报，减少后续整理时的重复收录。
 
 ## 文档与仓库导览
 
 | 路径 | 内容 |
 | --- | --- |
 | [src/](src/) · [desktop/](desktop/) · [test/](test/) | 核心与命令行 · Electron 应用 · 测试套件 |
-| [设计决策](docs/decisions.md) · [开放问题](docs/open-questions.md) | 设计取舍与待验证事项 |
+| [核心理念](docs/concept.md) · [设计决策](docs/decisions.md) · [开放问题](docs/open-questions.md) | 交接机制、设计取舍与待验证事项 |
 | [智能体对比](docs/research/comparison.md) · [数据模型](docs/design/unified-data-model.md) | 宿主调研与统一事件结构 |
 | [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [MIT 许可](LICENSE) | 参与开发、私下报告漏洞与使用许可 |

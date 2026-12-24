@@ -59,7 +59,7 @@ When `OVERVIEW.md` exists, maintain a project baseline in the background. A new 
 
 Above roughly 5,000 characters, move historical and module details to topic documents without truncation. Keep all active goals, hard constraints and the topic index in the overview.
 
-## D8. Delivery and memory quality after benchmarking (accepted)
+## D8. Delivery and brief quality after benchmarking (accepted)
 
 Use a neutral `<unus-note id="..." fp="..." source="local-project-memory">` envelope to reduce false prompt-injection alarms. Identify the external Unus memory store and explain that newer notes supersede older ones. Never expose internal `decisions.md`, `OVERVIEW.md` or `index.md` as repository files to the target agent.
 
@@ -71,7 +71,7 @@ Use a neutral `<unus-note id="..." fp="..." source="local-project-memory">` enve
 
 Keep `src/` free of external runtime dependencies. A `node:http` control API binds to `127.0.0.1`, authenticates with a token and streams live events via SSE. Write the address and port to `<dataDir>/run/ui.json`. The separate `desktop/` Electron shell uses `electron-builder` for Windows and macOS. It provides a persistent tray, native directory picker and automatic local daemon startup or connection.
 
-Use a restrained dark DevTools/Honeycomb-style live trace. Five lanes show four agents and Unus over time, including turns, ingestion, curation, invalidation and transitions from ready to claimed. Below, pair activity, briefs and ingested turns with a live memory editor. Avoid glowing orbs and decorative science-fiction animations.
+Use a restrained dark DevTools/Honeycomb-style live trace. Five lanes show four agents and Unus over time, including turns, ingestion, curation, invalidation and transitions from ready to claimed. Below, pair activity, briefs and ingested turns with a shared Markdown editor. Avoid glowing orbs and decorative science-fiction animations.
 
 ## D10. Push and on-demand queries for all four agents (implemented)
 

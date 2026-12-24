@@ -15,7 +15,7 @@ Developers using Claude Code, Codex, Antigravity and OpenCode on one project fac
 | Module | Deterministic code | Model responsibility | Why |
 | --- | --- | --- | --- |
 | Perception | Collect, clean, attribute and aggregate | None | Reliable processing of large logs without inference cost |
-| Memory | SQLite evidence and atomic Markdown storage | Organize, merge and retire knowledge | Both people and agents need readable, flexible records |
+| Shared context | SQLite evidence and atomic Markdown storage | Organize, merge and retire knowledge | Both people and agents need readable, flexible records |
 | Reasoning | Triggers, fresh contexts, step and token limits | Decide what to investigate, preserve or share | File matches alone miss business dependencies |
 | Action | Hooks, plugin, MCP and delivery fingerprints | Use five restricted tools to produce documents and briefs | Fast delivery and reliable loop prevention |
 
@@ -23,12 +23,12 @@ Developers using Claude Code, Codex, Antigravity and OpenCode on one project fac
 
 Read the four hosts' local JSONL and SQLite records in read-only mode. Remove `thinking`, signatures, oversized tool stdout and injection echoes. Assign events to projects and worktrees and build clean `TurnView` records. Sessions can contain hundreds of thousands of lines in different formats. Code handles collection, deduplication, filtering and echo detection to target millisecond latency and complete coverage without spending model context on raw logs.
 
-### 2. Memory
+### 2. Shared context
 
 Keep two layers without a vector store.
 
 - **Episodic evidence.** SQLite `events` retains the full cleaned history for later verification.
-- **Semantic memory.** Store project Markdown in `~/.unus/projects/<id>/` outside the target Git repository. Code enforces directory boundaries and atomic writes. The model maintains `OVERVIEW.md` with current goals, confirmed decisions and links. It can create, update, merge or retire topic, decision and troubleshooting documents as a developer would maintain a wiki.
+- **Shared docs.** Store project Markdown in `~/.unus/projects/<id>/` outside the target Git repository. Code enforces directory boundaries and atomic writes. The model maintains `OVERVIEW.md` with current goals, confirmed decisions and links. It can create, update, merge or retire topic, decision and troubleshooting documents as a developer would maintain a wiki.
 
 Business judgments, visual styles, interface contracts and the conditions behind failures need different forms of explanation. Flexible Markdown lets both developers and agents read them directly.
 
@@ -54,7 +54,7 @@ Start with a fresh context and discard temporary reasoning at the end. Persist t
 
 | Internal tool | Purpose |
 | --- | --- |
-| `read_doc(path)` | Read Markdown inside project memory |
+| `read_doc(path)` | Read a shared project document |
 | `write_doc(path, content)` | Create or atomically replace a document within that directory |
 | `search_history(query)` | Find SQLite `events` excerpts by keyword or path |
 | `read_session(session_id, last_n_turns)` | Read recent clean `TurnView` records |

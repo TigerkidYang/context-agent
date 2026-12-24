@@ -108,7 +108,7 @@ Apply three safeguards.
 
 Push only high-confidence changes whose omission would cause trouble. Use pull for historical rationale, other agents' recent work or cross-session file context. Each read-only MCP call rechecks authorization against `cwd` and reads local data directly.
 
-- `list_project_docs(cwd)` lists project memory documents.
+- `list_project_docs(cwd)` lists shared project documents.
 - `read_project_doc(cwd, path)` reads Markdown at a relative path.
 - `search_project_history(cwd, query, limit?)` searches literal text across agents.
 - `list_recent_sessions(cwd, limit?)` lists recent sessions and latest user intents.

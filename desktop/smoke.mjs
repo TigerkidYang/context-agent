@@ -279,7 +279,8 @@ try {
     await evaluate('innerHeight - 46'),
   );
   await checkFiles();
-  await wait('document.querySelector("#docWrap").textContent.includes("No memory docs yet. Wait for curation or click + New.")');
+  assert.equal(await evaluate('document.querySelector("#panelTitle").textContent'), "Shared docs");
+  await wait('document.querySelector("#docWrap").textContent.includes("No shared docs yet. Click + New to create one.")');
   await createDoc('notes/release.md', '# Release');
   const release = join(data, 'projects', id, 'notes/release.md');
   writeFileSync(release, '# Release\r\n');
@@ -423,7 +424,7 @@ try {
   await click('#nowBtn');
   await click('[data-w="30"]');
   await wait('win===30&&viewOff===0');
-  await wait('document.querySelector("#left").textContent.includes("Curated memory")');
+  await wait('document.querySelector("#left").textContent.includes("Distilled context")');
 
   await evaluate('cv.dispatchEvent(new MouseEvent("mouseleave"))');
   await capture();

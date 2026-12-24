@@ -1,7 +1,8 @@
 {
   "name": "unus",
   "version": "0.1.0",
-  "description": "The collective unconscious for your coding agents.",
+  "description": "The collective unconscious for parallel coding agents.",
+  "keywords": ["collective-unconscious", "multi-agent", "context-sync", "handoff", "local-first", "coding-agents", "mcp"],
   "repository": { "type": "git", "url": "git+https://github.com/TigerkidYang/unus.git" },
   "homepage": "https://github.com/TigerkidYang/unus#readme",
   "bugs": { "url": "https://github.com/TigerkidYang/unus/issues" },

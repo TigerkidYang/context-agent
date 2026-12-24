@@ -728,7 +728,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
         }
         const text =
           e.type === 'curate_done'
-            ? 'Curated memory · ' +
+            ? 'Distilled context · ' +
               esc(label) +
               ' ' +
               e.written.map((x) => '<code data-doc="' + esc(x) + '">' + esc(x) + '</code>').join(' ')
@@ -1115,7 +1115,7 @@ function renderDoc() {
     ? 'Updated ' + new Date(d.mtimeMs).toLocaleString(document.documentElement.lang) + (activeDoc === cold ? ' · Read-only' : '')
     : '';
   if (!d) {
-    wrap.innerHTML = `<div class="empty">No memory docs yet. Wait for curation or click + New.</div>`;
+    wrap.innerHTML = `<div class="empty">No shared docs yet. Click + New to create one.</div>`;
     return;
   }
   if (activeDoc === cold) {
@@ -1243,7 +1243,7 @@ function renderProjects() {
 
 const panel = $('#panel');
 const panelTitle = (mode) => ({
-  docs: 'Memory docs',
+  docs: 'Shared docs',
   brief: 'Brief',
   settings: 'Project settings',
   hooks: 'Hooks & MCP',
@@ -1411,7 +1411,7 @@ function openSettings() {
     <button class="btn line" id="addPath">+ Add path or worktree</button></div>
     <button class="primary" id="apply">Save name and paths</button>
     <div class="fl"><label>Participating agents</label><div id="agents"></div></div>
-    <div class="fl"><label>Memory storage</label><div class="mono">${esc(status.dataDir + '/projects/' + p.id + '/')}</div></div>
+    <div class="fl"><label>Project data</label><div class="mono">${esc(status.dataDir + '/projects/' + p.id + '/')}</div></div>
     <button class="danger" id="rmProj">Remove project</button>`,
   );
   p.paths.forEach(appendPath);
@@ -1423,7 +1423,7 @@ function openSettings() {
       paths: Array.from(document.querySelectorAll('#paths input'), (el) => el.value.trim()),
     });
   $('#rmProj').onclick = () => {
-    if (confirm('Remove ' + p.name + '? Collection and injection will stop. Existing memory will be kept.')) mutate('DELETE');
+    if (confirm('Remove ' + p.name + '? Collection and injection will stop. Existing project data will be kept.')) mutate('DELETE');
   };
 }
 $('#pick').onclick = async () => {

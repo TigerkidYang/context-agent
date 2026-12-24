@@ -1,35 +1,18 @@
-# Project concept
+# Unus — The collective unconscious for parallel coding agents
 
-## Starting assumptions and goals
+Jung’s *Unus Mundus* means “one world,” a shared reality beneath separate minds. In a codebase, the files are already shared. The decisions that give them meaning often live in separate conversations.
 
-Claude Code, Codex, Antigravity and OpenCode store session transcripts on local disk. Developers should be able to work on the same project with several agents **at once**, without copying background information between them or repeating requirements.
+Imagine Claude Code settles a retry rule while Codex writes tests. A search tool can find the discussion, but Codex has no reason to search for a change it never saw. Unus can bring the rule to Codex when the host next asks for context.
 
-Collecting transcripts by project is relatively straightforward. A common representation can capture what each host records, whether stored in a structured database or Markdown. The harder question is what to do with that information.
+## One project, two views
 
-**Unus is itself an agent.** A passive vector index exposed through MCP requires the coding agent to initiate retrieval. Semantic similarity alone often misses the context that matters in complex development work. Unus should maintain project documents independently, identify business and technical relationships between sessions and decide which outside information each active session needs.
+- **Shared docs** capture the evolving contract. You can inspect and edit the Markdown outside the repository, even after the session that made the decision ends.
+- **A session brief** covers what matters to one agent now. For the retry test, that might be just the condition that triggers a conflict and the exact HTTP status. If the session already knows the rule, Unus can stay silent.
 
-## Early ideas to evaluate
+## How a handoff works
 
-These proposals came from brainstorming and were still open at this stage.
+1. **Observe.** The daemon reads local session records for registered projects and allowed agents. It indexes turns in SQLite. Collection alone is the default.
+2. **Distill.** With a model configured, Unus reviews completed turns and updates project Markdown. It compares changes with a target session’s recent work and earlier briefs to decide whether to prepare a new one.
+3. **Deliver.** A permitted hook or plugin can collect a ready brief at a supported host event. Markers and fingerprints help prevent the brief from feeding back into later summaries.
 
-### Integration
-
-Combine incremental transcript monitoring with native hooks or plugins such as `SessionStart`, `UserPromptSubmit` and `PreInvocation`. This avoids modifying host source code or proxying API requests. Test each current host version to establish which hooks work and when they can inject context.
-
-### Use cases
-
-- **History** — Find an earlier investigation or decision by another agent.
-- **Handoff** — Start a task with one agent and resume it with another.
-- **Live parallel work** — The strongest differentiator is automatic notification when a change in requirements, design or findings affects agents working on other modules of the same project.
-
-### Two levels of context
-
-Unus maintains project Markdown documents covering decisions, topics, open questions and experiments. As the project evolves, it updates, merges or retires entries. Each active session gets a short, tailored account of what changed. Sending only the differences limits noise, repeated summaries and feedback loops.
-
-### Triggers and cost
-
-Record routine reads and writes in code. Reserve inference for new requirements, milestones, overlapping work or background maintenance during idle time.
-
-### First experiment
-
-Replay dozens of real local sessions from one project in chronological order. With no access to future events, have Unus maintain documents continuously and prepare context at the start of each session. Compare those briefs with the background the user actually had to repeat.
+The desktop trace lets you follow a handoff across sessions. For deeper investigation, agents can use MCP to read shared docs and search indexed history even while the daemon is offline. See [agent support](../README.md#agent-support) for host-specific delivery points.

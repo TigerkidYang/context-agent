@@ -3,7 +3,7 @@
   "productName": "Unus",
   "version": "0.1.0",
   "private": true,
-  "description": "Desktop control plane for Unus",
+  "description": "Trace live handoffs, inspect briefs and edit shared docs across parallel coding agents.",
   "author": "Unus",
   "main": "main.cjs",
   "scripts": {

@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-<p align="center"><em>The collective unconscious for your coding agents.</em></p>
+<p align="center"><em>Unus — The collective unconscious for parallel coding agents.</em></p>
 
 <p align="center">
   <a href="https://github.com/TigerkidYang/unus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/TigerkidYang/unus/ci.yml?branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white&amp;style=flat-square" alt="CI"></a>
@@ -27,22 +27,25 @@
 
 ![In side-by-side terminals, Claude Code changes the transfer API. Unus passes the new retry contract to a fresh Codex session, which writes tests for mismatched payloads.](assets/hero-sync.webp)
 
-Claude Code changes an API. You open Codex and ask for retry tests. Unus brings the new contract into the session before Codex writes its first assertion.
+Claude Code changes the transfer API while Codex writes retry tests. Both see the same codebase. Only one knows that reusing a key with a different payload should return `409 Conflict`.
 
 ## Why Unus?
 
-| Without Unus | With Unus |
+A passive store helps when you know what to ask. **How would Codex know the contract changed?**
+
+Jung’s *Unus Mundus* describes one reality beneath separate minds. Unus gives parallel sessions a **live, local-first shared substrate**. With a model configured, it quietly distills completed turns into shared Markdown and prepares a brief when a change matters to another session.
+
+| What changes | How Unus hands it off |
 | --- | --- |
-| You paste the last conversation into a new agent. | A hook delivers a short project brief at the next supported event. |
-| The reason for a change is buried in a transcript. | Review and edit the decision in a Markdown file. |
-| A test fails and you have to remember which agent changed the contract. | Search session history or follow the handoff in the desktop trace. |
+| Claude Code revises the retry contract. | A hook can bring the new rule into Codex at the next supported event. |
+| You switch tools mid-task. | Claude Code, Codex, Antigravity and OpenCode can draw on the same project notes without copy-paste or vendor lock-in. |
+| A test still expects the old behavior. | Trace the brief, check the decision and edit the shared doc. |
 
 ## Desktop App
 
 ![The Unus desktop app traces five lanes, opens a Claude Code to Codex brief, then displays the Markdown tree and transfer API preview.](assets/desktop-demo.webp)
 
-Follow four agents and Unus on one timeline. Open a brief to see what Codex received.<br>
-Browse the Markdown tree to inspect the contract behind it. The demo uses synthetic project data.
+Follow the handoff across five lanes. Open the brief to see which retry rule reached Codex, then inspect the transfer contract in the shared docs. The demo uses synthetic project data.
 
 ## Agent Support
 
@@ -118,22 +121,22 @@ Find the Windows NSIS installer or macOS DMG and ZIP files in `desktop/dist/`. T
 
 ## Architecture
 
-![Local readers feed SQLite and Markdown project memory. Hooks deliver briefs and MCP serves queries.](assets/architecture.svg)
+![Four local readers feed a shared project index and Markdown notes. Hooks and a plugin deliver briefs. MCP handles queries.](assets/architecture.svg)
 
-Unus indexes local sessions in SQLite. A configured model reviews completed turns, updates Markdown and prepares briefs for individual sessions.
+Unus indexes local sessions in SQLite. A configured model updates shared Markdown, compares changes with each session’s recent work and can stay silent when there’s nothing new to share. A host hook or plugin picks up a ready brief. MCP lets agents dig deeper on demand.
 
 ## Security & Privacy
 
-- The daemon limits collection by project path and agent. Pull tools recheck access on every request. Standalone `ingest` can import unregistered history.
-- A remote model receives selected context when enabled. Agents may forward retrieved text to their own providers.
-- The UI binds to `127.0.0.1` and requires a token. Keep transcripts, state and configuration private even with pattern-based redaction.
-- Note markers and fingerprints help keep delivered briefs out of later summaries.
+- **Project boundaries.** The daemon limits collection by project path and agent. Pull tools recheck access on every request. Standalone `ingest` can import unregistered history.
+- **Local by default.** Session indexes and shared docs stay on disk. A remote model receives selected context when enabled. Agents may forward retrieved text to their own providers.
+- **Local access.** The UI binds to `127.0.0.1` and requires a token. Pattern-based redaction can miss secrets. Keep transcripts, state and configuration private.
+- **Feedback loops.** Note markers and fingerprints help Unus recognize its own briefs and keep them out of later summaries.
 
 ## Documentation & Repository Map
 
 | Path | Contents |
 | --- | --- |
 | [src/](src/) · [desktop/](desktop/) · [test/](test/) | Core and CLI · Electron app · test suite |
-| [Decisions](docs/decisions.md) · [Open questions](docs/open-questions.md) | Design choices and remaining validation |
+| [Concept](docs/concept.md) · [Decisions](docs/decisions.md) · [Open questions](docs/open-questions.md) | How handoffs work, design choices and remaining validation |
 | [Agent comparison](docs/research/comparison.md) · [Data model](docs/design/unified-data-model.md) | Host research and event schema |
 | [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) | Development, private reporting and reuse |
