@@ -1,3 +1,4 @@
+import { accessToken } from './oauth.js';
 import { existsSync } from 'node:fs';
 import { loadEnvFile } from 'node:process';
 
@@ -40,6 +41,7 @@ export interface Request {
   signal?: AbortSignal;
 }
 export interface Reply {
+  raw?: unknown;
   text: string;
   toolCalls: ToolCall[];
   model: string;
@@ -158,12 +160,48 @@ export function valid(s: Schema, v: unknown): boolean {
   return typeof v === s.type && (!s.enum || s.enum.includes(String(v)));
 }
 
+async function responsesStream(res: Response) {
+  if (!res.body) throw Error();
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  const items: unknown[] = [];
+  let buffer = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      if (done) buffer += '\n\n';
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop()!;
+      for (const frame of frames) {
+        const payload = frame.split(/\r?\n/).filter(l => l.startsWith('data:'))
+          .map(l => l.slice(5).trimStart()).join('\n');
+        if (!payload || payload === '[DONE]') continue;
+        const event = JSON.parse(payload);
+        if (['error', 'response.failed', 'response.incomplete'].includes(event.type)) throw Error();
+        if (event.type === 'response.output_item.done') items.push(event.item);
+        if (event.type === 'response.completed') {
+          const r = event.response;
+          if (!r || r.error || (!Array.isArray(r.output) && !items.length)) throw Error();
+          return { status: 'completed', ...r, output: r.output?.length ? r.output : items };
+        }
+      }
+      if (done) throw Error();
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
 export function createProvider(
   backend: Backend = 'mock',
-  options: { baseUrl?: string; model?: string; keyEnv?: string } = {},
+  options: { baseUrl?: string; model?: string; keyEnv?: string; apiKey?: string; oauthDir?: string } = {},
 ): ModelProvider {
   if (!['mock', 'openai-chat', 'openai-responses', 'anthropic-messages'].includes(backend))
     throw Error('Unknown provider');
+  const oauth = options.oauthDir;
+  if (oauth && (backend !== 'openai-responses' || options.baseUrl !== undefined))
+    throw Error('Invalid OAuth endpoint');
   const anthropic = backend === 'anthropic-messages',
     chat = backend === 'openai-chat';
   const origin = anthropic ? 'https://api.anthropic.com' : 'https://api.openai.com';
@@ -181,13 +219,13 @@ export function createProvider(
     (base.pathname === '/' ? base.origin + '/v1' : base.href).replace(/\/+$/, '') +
     (anthropic ? '/messages' : chat ? '/chat/completions' : '/responses');
   const model =
-    options.model ?? (backend === 'mock' ? 'mock' : anthropic ? 'claude-sonnet-4-5' : 'gpt-4.1-mini');
+    options.model ?? (backend === 'mock' ? 'mock' : oauth ? 'gpt-6.2-sol' : anthropic ? 'claude-sonnet-4-5' : 'gpt-4.1-mini');
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   // Never forward a vendor credential to a custom gateway by default.
-  const key =
-    backend === 'mock'
+  const apiKey =
+    backend === 'mock' || oauth
       ? undefined
-      : process.env[
+      : options.apiKey ?? process.env[
           options.keyEnv ??
             (base.origin === origin
               ? anthropic
@@ -195,9 +233,9 @@ export function createProvider(
                 : 'OPENAI_API_KEY'
               : 'UNUS_API_KEY')
         ];
-  if (backend !== 'mock' && !local && !key) throw Error('Missing provider credential');
+  if (backend !== 'mock' && !local && !apiKey && !oauth) throw Error('Missing provider credential');
   if (anthropic) headers['anthropic-version'] = '2023-06-01';
-  if (key) headers[anthropic ? 'x-api-key' : 'authorization'] = anthropic ? key : 'Bearer ' + key;
+  if (oauth) headers.accept = 'text/event-stream';
   let denied = false;
   return {
     backend, model,
@@ -234,24 +272,31 @@ export function createProvider(
                 ? { effort: process.env.UNUS_OPENAI_REASONING_EFFORT?.trim() || 'low' }
                 : undefined,
               include: ['reasoning.encrypted_content'],
-              max_output_tokens: maxOutputTokens,
+              ...(oauth ? { stream: true } : { max_output_tokens: maxOutputTokens }),
               tools: tools.map((t) => ({ type: 'function', ...t, strict: false })),
             };
       const payload = JSON.stringify(body);
-      if (key && payload.includes(key)) throw Error('Unsafe provider input');
-      const res = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: payload,
-        signal,
-        redirect: 'error',
-      }).catch(() => {
+      const send = async (key?: string) => {
         signal.throwIfAborted();
-        throw Error('Provider request failed');
-      });
+        if (key && payload.includes(key)) throw Error('Unsafe provider input');
+        const auth = { ...headers };
+        if (key) auth[anthropic ? 'x-api-key' : 'authorization'] = anthropic ? key : 'Bearer ' + key;
+        return fetch(url, { method: 'POST', headers: auth, body: payload, signal, redirect: 'error' })
+          .catch(() => {
+            signal.throwIfAborted();
+            throw Error('Provider request failed');
+          });
+      };
+      let key = oauth ? await accessToken(oauth) : apiKey;
+      let res = await send(key);
+      if (oauth && res.status === 401) {
+        await res.body?.cancel();
+        key = await accessToken(oauth, key);
+        res = await send(key);
+      }
       if (!res.ok) {
         await res.body?.cancel();
-        if ([401, 402, 403].includes(res.status)) denied = true;
+        if (!oauth && [401, 402, 403].includes(res.status)) denied = true;
         if ([429, 502, 503, 504].includes(res.status)) {
           const after = res.headers.get('retry-after') ?? '1';
           throw new Retryable(
@@ -260,7 +305,7 @@ export function createProvider(
         }
         throw Error('Provider HTTP ' + res.status);
       }
-      const data = await res.json().catch(() => {
+      const data = await (oauth ? responsesStream(res) : res.json()).catch(() => {
         throw Error('Invalid provider response');
       });
       const toolCalls: ToolCall[] = [],
@@ -320,6 +365,7 @@ export function createProvider(
         : undefined;
       return {
         model: data.model ?? model,
+        raw: data,
         text,
         toolCalls,
         usage,

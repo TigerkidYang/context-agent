@@ -1247,6 +1247,7 @@ const panelTitle = (mode) => ({
   docs: 'Shared docs',
   brief: 'Brief',
   settings: 'Project settings',
+  model: 'Model Settings',
   hooks: 'Hooks & MCP',
 })[mode];
 let briefId;
@@ -1265,6 +1266,7 @@ function showPanel(mode, body = '') {
   else updateDocsButton();
 }
 function closePanel() {
+  if (panel.dataset.mode === 'model' && $('#apiKey')) $('#apiKey').value = '';
   if (panel.contains(document.activeElement)) $('#panelToggle').focus();
   panel.inert = true;
   panel.classList.remove('open');
@@ -1274,6 +1276,7 @@ function closePanel() {
 $('#closePanel').onclick = closePanel;
 $('#panelToggle').onclick = () => {
   if (!panel.inert) closePanel();
+  else if (panel.dataset.mode === 'model') openModel();
   else if (panel.dataset.mode === 'hooks') showHooks();
   else if (panel.dataset.mode === 'settings') openSettings();
   else if (panel.dataset.mode === 'brief' && view.dels.some((d) => d.id === briefId)) showBrief(briefId);
@@ -1495,6 +1498,118 @@ async function toggleDaemon() {
   }
 }
 $('#daemonBtn').onclick = toggleDaemon;
+$('#model').onclick = () => openModel();
+
+async function openModel(tab) {
+  showPanel('model', '<p id="modelLoading">Loading settings…</p>');
+  const loading = $('#modelLoading');
+  let data;
+  try {
+    data = await api('model');
+  } catch {
+    loading.textContent = 'Cannot load model settings. Reconnect to Unus and try again.';
+    return;
+  }
+  if (!loading.isConnected || panel.inert) return;
+  const subscription = 'openai-oauth';
+  const mode = tab || (data.active === 'collect' && !data.model ? subscription : data.authMode);
+  const oauth = mode === subscription;
+  const connected = data.oauth.connected;
+  const current = data.authMode === mode;
+  showPanel('model', `
+    <div class="model-tabs">
+      <button id="subTab" aria-pressed="${oauth}">OpenAI Subscription</button>
+      <button id="apiTab" aria-pressed="${!oauth}">API Protocol</button>
+    </div>
+    <form id="modelForm" autocomplete="off">
+      ${oauth ? `
+        <p class="${connected ? 'connected' : ''}">${connected ? 'Connected to ChatGPT' : 'Not connected'}</p>
+        <label>Client ID<input id="clientId" placeholder="${data.oauth.hasClientId ? 'Use configured ID' : 'Register Unus automatically'}"
+          pattern="[a-zA-Z0-9._~\\-]{1,256}" maxlength="256" ${connected ? 'disabled' : ''}>
+          <small>${connected ? 'Sign out to change the registered client.' : 'Leave blank to use the configured ID or register this installation. Use only your own client ID.'}</small></label>
+      ` : `
+        <label>Protocol<select id="protocol">
+          <option value="openai-responses">OpenAI Responses</option>
+          <option value="openai-chat">OpenAI Chat</option>
+          <option value="anthropic-messages">Anthropic Messages</option>
+        </select></label>
+        <label>Base URL<input type="url" id="baseUrl" placeholder="Optional · https://example.com/v1" value="${esc(data.baseUrl || '')}"></label>
+      `}
+      <label>Model<input id="modelName" placeholder="${oauth ? 'gpt-6.2-sol' : 'Protocol default'}" value="${esc(current && data.backend !== 'mock' ? data.model || '' : '')}"></label>
+      ${oauth ? '' : `<label>API Key<input type="password" id="apiKey" autocomplete="new-password"
+        placeholder="${data.hasApiKey ? 'Saved · leave blank to keep' : 'Optional for local servers'}">
+        <small>Enter a new key when changing protocol or endpoint.</small></label>`}
+      <small>Enabled models receive selected context from your projects.</small>
+      <button class="btn apply" id="applyModel">${oauth && !connected ? 'Sign in with ChatGPT' : 'Save & Apply'}</button>
+      ${oauth && connected ? '<button type="button" class="btn line" id="signOut">Sign out</button>' : ''}
+      <p role="status" id="modelNotice"></p>
+    </form>`);
+  if (!oauth && current && data.backend !== 'mock') $('#protocol').value = data.backend;
+  $('#subTab').onclick = () => openModel(subscription);
+  $('#apiTab').onclick = () => openModel('api-key');
+  const form = $('#modelForm'), notice = $('#modelNotice'), apply = $('#applyModel');
+  const error = message => {
+    notice.className = 'error';
+    notice.textContent = message;
+    apply.disabled = false;
+  };
+  async function poll() {
+    apply.disabled = true;
+    notice.textContent = 'Waiting for approval in your browser…';
+    try {
+      while (form.isConnected && !panel.inert) {
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        const result = await api('model');
+        if (result.pending) continue;
+        if (result.failed || !result.oauth.connected) throw Error();
+        await refresh();
+        if (form.isConnected && !panel.inert) await openModel(subscription);
+        return;
+      }
+    } catch {
+      error('Sign-in failed or timed out. Check your client ID and plan access, then retry.');
+    }
+  }
+  if (oauth && data.pending) poll();
+  if (!oauth) {
+    const updateKey = () => {
+      $('#apiKey').value = '';
+      $('#apiKey').placeholder = 'Optional for local servers';
+    };
+    $('#protocol').onchange = $('#baseUrl').oninput = updateKey;
+  }
+  if ($('#signOut')) $('#signOut').onclick = async () => {
+    try {
+      await api('auth/openai/logout', 'POST');
+      await refresh();
+      if (form.isConnected && !panel.inert) await openModel(subscription);
+    } catch { error('Unable to sign out. Check the daemon connection.'); }
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const model = $('#modelName').value.trim() || undefined;
+    apply.disabled = true;
+    notice.className = '';
+    try {
+      if (oauth && !connected) {
+        const clientId = $('#clientId').value.trim() || undefined;
+        const { authorizeUrl } = await api('auth/openai/start', 'POST', { clientId, model });
+        await window.desktop.openOAuth(authorizeUrl);
+        return poll();
+      }
+      await api('model', 'PUT', { authMode: mode, model, ...(oauth ? { backend: 'openai-responses' } : {
+        backend: $('#protocol').value, baseUrl: $('#baseUrl').value.trim() || undefined,
+        apiKey: $('#apiKey').value.trim() || undefined,
+      }) });
+      if (form.isConnected && !oauth) $('#apiKey').value = '';
+      await refresh();
+      if (form.isConnected && !panel.inert) closePanel();
+    } catch {
+      error(oauth ? 'Check your client ID and browser, then try again.' :
+        'Check the model, URL and API key. Use HTTPS or a local loopback address.');
+    }
+  };
+}
 
 // Network and rendering
 async function api(path, method = 'GET', body) {
@@ -1529,7 +1644,7 @@ function updateStatus(next) {
   $('#daemonBtn').classList.toggle('off', !status || status.paused);
   $('#daemonTxt').textContent = !status ? 'Reconnecting…' : status.paused ? 'Paused' : 'Unus running';
   $('#model').textContent = status?.model || status?.provider || (status ? 'Ingest only' : '');
-  $('#daemonBtn').disabled = $('#hookBtn').disabled = !status;
+  $('#model').disabled = $('#daemonBtn').disabled = $('#hookBtn').disabled = !status;
   $('#daemonBtn').title = [status?.paused ? 'Resume Unus' : 'Pause Unus', status?.model].filter(Boolean).join('\n');
   refreshLanes();
 }
@@ -1557,7 +1672,7 @@ async function loadSnapshot(ticket, preferred, full) {
         snapshot = undefined;
         view = empty();
         initial = true;
-        if (panel.dataset.mode !== 'hooks') {
+        if (!['model', 'hooks'].includes(panel.dataset.mode)) {
           closePanel();
           delete panel.dataset.mode;
           $('#details').replaceChildren();

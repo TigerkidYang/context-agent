@@ -78,7 +78,7 @@ async function removeStale(path: string) {
   unlinkSync(path);
 }
 
-export async function serve(store: Store, access: () => Access, stop: () => void, mode: string, claimWaitMs = 7000) {
+export async function serve(store: Store, access: () => Access, stop: () => void, mode: string | (() => string), claimWaitMs = 7000) {
   const path = endpoint(store.dir);
   const unix = process.platform !== 'win32';
   if (unix) await removeStale(path);
@@ -106,7 +106,7 @@ export async function serve(store: Store, access: () => Access, stop: () => void
         }
       }
       return {
-        ok: true, pid: process.pid, mode, configuredProjects, ready, claimed,
+        ok: true, pid: process.pid, mode: typeof mode === 'function' ? mode() : mode, configuredProjects, ready, claimed,
         projects: policy.projects.size,
         hint: configuredProjects ? undefined : 'Run unus project add <dir>',
       };

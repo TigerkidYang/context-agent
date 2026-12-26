@@ -1,3 +1,5 @@
+import { applyModel, modelStatus } from '../agent/settings.js';
+import { startLogin, logout } from '../agent/oauth.js';
 import { createServer, type IncomingMessage } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { rmSync } from 'node:fs';
@@ -8,7 +10,7 @@ import { AGENTS, agents } from '../model/types.js';
 import { hooksConfig, mcpConfig } from '../hooks.js';
 import { redact } from '../ingest/io.js';
 import { rejectLink } from '../platform/paths.js';
-import { policy, readConfig, saveConfig, type Policy, type ProjectConfig } from '../store/config.js';
+import { policy, readConfig, saveConfig, validateModel, type Policy, type ProjectConfig } from '../store/config.js';
 import type { Store } from '../store/db.js';
 import { atomicWrite, docMtime, listDocs } from '../store/docs.js';
 import type { Telemetry } from '../telemetry.js';
@@ -20,9 +22,10 @@ interface Controls {
   edited(project: string): void;
   telemetry: Telemetry;
   provider?: ModelProvider;
+  reload?(): void;
 }
 
-async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function body(req: IncomingMessage, optional = false): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -30,6 +33,7 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
     if (size > 1024 * 1024) throw Error();
     chunks.push(chunk);
   }
+  if (optional && !size) return {};
   const value = JSON.parse(Buffer.concat(chunks).toString());
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error();
   return value;
@@ -37,7 +41,13 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
 
 export async function serveUi(store: Store, port: number, controls: Controls) {
   const { dir } = store;
-  const { telemetry, provider } = controls;
+  const { telemetry } = controls;
+  let login: AbortController | undefined;
+  let failed = false;
+  const status = () => {
+    controls.refresh();
+    return { ...modelStatus(dir, controls.provider), pending: !!login, failed };
+  };
   const snapshot = snapshots(store, telemetry);
   const token = randomBytes(32).toString('hex');
   const encode = (data: unknown) => JSON.stringify(data, (key, value) => {
@@ -57,7 +67,7 @@ export async function serveUi(store: Store, port: number, controls: Controls) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       if (req.method === 'OPTIONS') {
         res.writeHead(204, {
-          'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE',
+          'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE',
           'Access-Control-Allow-Headers': 'Authorization, Content-Type',
         });
         return res.end();
@@ -89,8 +99,48 @@ export async function serveUi(store: Store, port: number, controls: Controls) {
         return send({ paused });
       }
       const missing = () => send({ error: 'Not found' }, 404);
+      if (route === 'GET /api/model') return send(status());
+      if (route === 'PUT /api/model') {
+        applyModel(dir, await body(req));
+        login?.abort();
+        login = undefined;
+        failed = false;
+        controls.reload?.();
+        return send(status());
+      }
+      if (route === 'POST /api/auth/openai/start') {
+        const { clientId, model } = await body(req, true);
+        validateModel({ authMode: 'openai-oauth', backend: 'openai-responses',
+          oauthClientId: clientId as string, model: model as string });
+        login?.abort();
+        const attempt = login = new AbortController();
+        failed = false;
+        try {
+          const flow = await startLogin(dir, { clientId: clientId as string, model: model as string,
+            signal: attempt.signal });
+          void flow.done.then(() => controls.reload?.()).catch(() => {
+            if (login === attempt) failed = true;
+          }).finally(() => {
+            if (login === attempt) login = undefined;
+          });
+          return send({ authorizeUrl: flow.authorizeUrl, state: flow.state });
+        } catch {
+          if (login === attempt) login = undefined;
+          throw Error();
+        }
+      }
+      if (route === 'POST /api/auth/openai/logout') {
+        login?.abort();
+        login = undefined;
+        failed = false;
+        const revoke = logout(dir);
+        controls.reload?.();
+        await revoke;
+        return send(status());
+      }
       if (route === 'GET /api/status') {
         const { paused, policy } = controls.refresh();
+        const { provider } = controls;
         const mcp = Object.fromEntries(agents.map(agent => [agent, mcpConfig(dir, agent)]));
         const hooks = Object.fromEntries(agents.map(agent =>
           [agent, hooksConfig(dir, agent)]));
@@ -165,6 +215,7 @@ export async function serveUi(store: Store, port: number, controls: Controls) {
     throw error;
   }
   return async () => {
+    login?.abort();
     rmSync(file, { force: true });
     await new Promise<void>(resolve => {
       server.close(() => resolve());

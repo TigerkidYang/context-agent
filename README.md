@@ -104,6 +104,17 @@ Set `UNUS_DATA_DIR` to override the default `~/.unus` directory. Set `UNUS_UI_PO
 <details>
 <summary>Model providers and custom gateways</summary>
 
+Click the bottom-left model pill in Desktop to open **Model Settings**. Changes apply immediately.
+
+- **OpenAI Subscription** uses [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/sign-in). Choose a model available to your plan. Leave Client ID blank to reuse the saved ID or register Unus on this device. You can also set `UNUS_OPENAI_OAUTH_CLIENT_ID` or provide your own issued ID with `--client-id ID`.
+- **API Protocol** supports `openai-responses`, `openai-chat` and `anthropic-messages`. Enter a model and optionally a custom Base URL such as `http://127.0.0.1:11434/v1`. Loopback servers can run without a key. Saved keys and tokens live in `secrets.json` in the data directory.
+
+```sh
+unus auth login openai  # add --no-browser to open the URL manually on this machine
+unus auth status
+unus auth logout openai
+```
+
 Set `UNUS_LLM_PROVIDER`, `UNUS_LLM_MODEL` and `UNUS_LLM_BASE_URL` to select the protocol, model and endpoint. Explicit CLI flags take precedence. Use `UNUS_API_KEY` for a custom gateway and `UNUS_OPENAI_REASONING_EFFORT` to adjust reasoning effort. See [provider notes](docs/research/model-providers.md).
 
 </details>

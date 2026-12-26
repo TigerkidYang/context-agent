@@ -241,10 +241,44 @@ footer {
   text-overflow: ellipsis;
   color: var(--fg2);
   font: 11px var(--mono);
+  display: block;
+  border-radius: 18px;
+  background: var(--bg1);
 }
-#model:not(:empty)::before {
-  content: '· ';
+#model:hover { color: var(--fg); background: var(--bg3); }
+.model-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line2);
 }
+.model-tabs button {
+  flex: 1 0 auto;
+  padding: 7px 10px;
+  color: var(--fg2);
+  font-size: 12px;
+  border-radius: 5px;
+}
+.model-tabs [aria-pressed=true] { background: var(--bg3); color: var(--fg); }
+#modelForm, #modelForm label { display: grid; gap: 16px; min-width: 0; }
+#modelForm label { gap: 6px; font-size: 12px; color: var(--fg2); }
+#modelForm input, #modelForm select {
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--fg);
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  font: 12px var(--mono);
+}
+#modelForm small, #modelNotice { color: var(--fg2); font-size: 12px; }
+#modelForm .connected { color: var(--green); }
+#modelForm .apply { background: var(--fg); color: var(--bg); height: 35px; }
+#modelNotice.error { color: var(--amber); }
 .project-title {
   display: flex;
   align-items: baseline;

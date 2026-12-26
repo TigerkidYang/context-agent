@@ -1,3 +1,5 @@
+import { configuredProvider } from './agent/settings.js';
+import { credentials } from './store/credentials.js';
 import { Telemetry } from './telemetry.js';
 import { serveUi } from './ui/server.js';
 import type { Change } from './agent/runner.js';
@@ -230,6 +232,24 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
       telemetry.publish({ type: 'brief_echoed', projectId, sessionId, id });
     let paused = false;
     let version = '';
+    const fallback = provider;
+    let modelVersion: string | undefined;
+    function reloadModel(config = readConfig(dir), force = false) {
+      const m = config.model;
+      const next = JSON.stringify([m, m?.authMode === 'openai-oauth' && credentials(dir).oauth?.clientId]);
+      if (!force && modelVersion === next) return;
+      const initial = modelVersion === undefined;
+      modelVersion = next;
+      if (initial && fallback) return;
+      stopWorker();
+      provider = undefined;
+      try {
+        provider = m ? configuredProvider(dir, m) : fallback;
+      } catch {
+        // An unavailable credential leaves collection enabled.
+      }
+      startWorker();
+    }
     function observe(e: UnifiedEvent) {
       if (!e.projectId || !readable(e)) return;
       telemetry.publish({ type: 'turn_event', projectId: e.projectId, sessionId: e.sessionId,
@@ -269,7 +289,8 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
       } catch {
         config = { projects: [] };
       }
-      const next = JSON.stringify(config);
+      reloadModel(config);
+      const next = JSON.stringify(config.projects);
       if (version !== next) {
         reset();
         try {
@@ -288,11 +309,12 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
       return { policy: current, cold, paused, telemetry, onClaim: queue?.onClaim };
     }
     const stop = () => controller.abort();
-    const close = await serve(db, refresh, stop, provider ? 'inference' : 'collect');
+    const close = await serve(db, refresh, stop, () => provider ? 'inference' : 'collect');
     let closeUi;
     try {
       closeUi = uiPort === false ? undefined : await serveUi(db, uiPort, {
-        refresh, telemetry, provider,
+        refresh, telemetry, get provider() { return provider; },
+        reload() { reloadModel(readConfig(dir), true); },
         edited(project) {
           // Discard in-flight model output based on the previous document revision.
           queue?.edited(project);

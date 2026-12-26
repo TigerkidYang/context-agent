@@ -92,3 +92,11 @@ The tagline is “The collective unconscious for your coding agents.” The Chin
 The registry defines agent IDs, display names, badges, capabilities and Desktop defaults. The daemon publishes it through `GET /api/status`. Desktop shows enabled agents in registry order with Unus last. Project Settings keeps every registered agent available.
 
 Cursor uses the same profile and conversation identity for hooks, JSONL transcripts and SQLite bubbles. Read `state.vscdb` and its WAL through a private snapshot. Pair matching messages across formats one occurrence at a time so repeated prompts survive. Apply project authorization, secret redaction and echo filtering before content reaches project history. Cursor claims briefs over stdio hooks and queries the shared MCP service.
+
+## D13. Model protocols and local credentials
+
+Desktop and the daemon share one active model configuration. API connections select OpenAI Responses, OpenAI Chat or Anthropic Messages with an optional Base URL. Only loopback endpoints may use HTTP or omit credentials. A saved API key is bound to its protocol and endpoint.
+
+ChatGPT subscriptions use the [public client flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) with loopback PKCE and a verified identity. Register Unus on first use or supply an issued client ID. Send access tokens only to OpenAI's [streaming Responses endpoint](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference). Share refresh requests and retry a rejected token once.
+
+Keep keys and rotating tokens in a separate, atomically replaced secrets file. Expose connection state and expiry to Desktop. Cancel the previous worker on model changes and keep collection, project permissions and pause state intact.

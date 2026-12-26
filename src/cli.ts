@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import { startLogin, oauthStatus, logout } from './agent/oauth.js';
+import { safeDir } from './platform/paths.js';
 import { parseArgs } from 'node:util';
 import { existsSync } from 'node:fs';
 import { daemon } from './daemon.js';
@@ -16,7 +19,7 @@ import { digest } from './ingest/digest.js';
 import { createProvider, loadEnv, type Backend } from './agent/provider.js';
 import { replay } from './replay/offline.js';
 
-const usage = 'unus project add DIR [--path DIR] [--agents LIST] [--name NAME] | list | remove NAME_OR_PATH [--data-dir DIR]\nunus daemon|start|stop|status|hooks-config|mcp-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N] [--ui-port N] [--no-ui]\nunus query --cwd DIR (--search TEXT | --doc PATH) [--data-dir DIR]\nunus doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\nunus replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]';
+const usage = 'unus project add DIR [--path DIR] [--agents LIST] [--name NAME] | list | remove NAME_OR_PATH [--data-dir DIR]\nunus auth login openai [--client-id ID] [--no-browser] | auth status | auth logout openai\nunus daemon|start|stop|status|hooks-config|mcp-config [--data-dir DIR] [--agent NAME] [--provider NAME] [--poll-ms N] [--ui-port N] [--no-ui]\nunus query --cwd DIR (--search TEXT | --doc PATH) [--data-dir DIR]\nunus doctor|ingest|inspect [--data-dir DIR] [--agent NAME] [--limit N] [--full] [--project ID] [--session ID] [--turns]\nunus replay --project ID [--data-dir DIR] [--out DIR] [--provider mock|openai-responses|openai-chat|anthropic-messages] [--model NAME] [--base-url URL] [--max-turns N]';
 
 async function main() {
   const { positionals, values: v } = parseArgs({
@@ -28,6 +31,8 @@ async function main() {
       name: { type: 'string' },
       path: { type: 'string', multiple: true },
       agent: { type: 'string', multiple: true },
+      'client-id': { type: 'string' },
+      'no-browser': { type: 'boolean' },
       'no-ui': { type: 'boolean' },
       'ui-port': { type: 'string', default: process.env.UNUS_UI_PORT },
       'poll-ms': { type: 'string' },
@@ -49,6 +54,36 @@ async function main() {
   if (v.help || positionals[0] === 'help') return usage;
   const [cmd] = positionals,
     dir = v['data-dir'];
+  if (cmd === 'auth' && dir) {
+    const target = safeDir(dir);
+    const action = positionals.slice(1).join(' ');
+    if (action === 'status') return oauthStatus(target);
+    if (action === 'logout openai') {
+      await logout(target);
+      return oauthStatus(target);
+    }
+    if (action !== 'login openai') throw Error('usage');
+    const cancel = new AbortController();
+    const stop = () => cancel.abort();
+    const flow = await startLogin(target, { clientId: v['client-id'], signal: cancel.signal });
+    process.once('SIGINT', stop);
+    try {
+      const manual = () => console.error('Open this URL in your browser:\n' + flow.authorizeUrl);
+      if (v['no-browser']) manual();
+      else {
+        const [command, ...args] = process.platform === 'win32' ? ['rundll32.exe', 'url.dll,FileProtocolHandler']
+          : [process.platform === 'darwin' ? 'open' : 'xdg-open'];
+        const child = spawn(command, [...args, flow.authorizeUrl], { stdio: 'ignore', windowsHide: true });
+        child.once('error', manual);
+        child.once('exit', code => { if (code) manual(); });
+        child.unref();
+      }
+      await flow.done;
+      return oauthStatus(target);
+    } finally {
+      process.off('SIGINT', stop);
+    }
+  }
   if (cmd === 'project' && dir) return projectCommand(dir, positionals[1], positionals.slice(2), v);
   const selected = [...new Set(v.agent?.flatMap((a) => a.split(',')) ?? agents)] as Agent[];
   const limit = Number(v.limit ?? (cmd === 'inspect' ? 20 : Number.MAX_SAFE_INTEGER));
@@ -149,6 +184,9 @@ try {
   const safeMessages = [
     'Replay needs an empty, separate output directory',
     'Unknown project',
+    'Invalid OpenAI client ID',
+    'OpenAI sign-in failed',
+    'Sign-in timed out or was canceled',
     'Missing provider credential',
     'Unknown provider',
     'Invalid endpoint',

@@ -10,7 +10,36 @@ export interface ProjectConfig {
   paths: string[];
   agents: Agent[];
 }
+export interface ModelConfig {
+  authMode: 'api-key' | 'openai-oauth';
+  backend: 'openai-responses' | 'openai-chat' | 'anthropic-messages';
+  model?: string;
+  baseUrl?: string;
+  oauthClientId?: string;
+}
+
+export function clientId(value: unknown): string {
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9._~-]{1,256}$/.test(value))
+    throw Error('Invalid OpenAI client ID');
+  return value;
+}
+
+export function validateModel(m: ModelConfig) {
+  if (!['api-key', 'openai-oauth'].includes(m.authMode) ||
+      !['openai-responses', 'openai-chat', 'anthropic-messages'].includes(m.backend) ||
+      Object.keys(m).some(k => !['authMode', 'backend', 'model', 'baseUrl', 'oauthClientId'].includes(k)) ||
+      (m.authMode === 'openai-oauth' && (m.backend !== 'openai-responses' || m.baseUrl !== undefined)))
+    throw Error('Invalid model settings');
+  for (const value of [m.model, m.baseUrl]) {
+    if (value !== undefined && (typeof value !== 'string' || !value.trim() || value.length > 2048 || /[\s\x00-\x1f]/.test(value)))
+      throw Error('Invalid model settings');
+  }
+  if (m.oauthClientId !== undefined) clientId(m.oauthClientId);
+  return m;
+}
+
 export interface AppConfig {
+  model?: ModelConfig;
   projects: ProjectConfig[];
 }
 
@@ -43,6 +72,7 @@ export function readConfig(dir: string): AppConfig {
 }
 
 function validate(config: AppConfig) {
+  if (config.model !== undefined) validateModel(config.model);
   const used = new Set<string>();
   if (!Array.isArray(config.projects)) throw Error('Invalid config');
   for (const p of config.projects) {

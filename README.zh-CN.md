@@ -104,6 +104,17 @@ unus mcp-config --agent codex
 <details>
 <summary>模型服务与自定义网关</summary>
 
+点击桌面端左下角的模型按钮，打开 **Model Settings（模型设置）**。保存后立即生效。
+
+- **OpenAI Subscription**：通过 [ChatGPT 登录](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)，选择订阅可用的模型。Client ID 留空时会复用已保存的 ID 或为本机注册 Unus。也可设置 `UNUS_OPENAI_OAUTH_CLIENT_ID`，或用 `--client-id ID` 指定自己的客户端 ID。
+- **API Protocol**：支持 `openai-responses`、`openai-chat` 和 `anthropic-messages`。填写模型名，可选填自定义 Base URL，例如 `http://127.0.0.1:11434/v1`。本机回环服务可不填密钥。密钥和令牌保存在数据目录的 `secrets.json` 中。
+
+```sh
+unus auth login openai  # 添加 --no-browser 可在本机手动打开登录链接
+unus auth status
+unus auth logout openai
+```
+
 通过 `UNUS_LLM_PROVIDER`、`UNUS_LLM_MODEL` 和 `UNUS_LLM_BASE_URL` 设置协议、模型和服务地址。命令行参数优先。自定义网关使用 `UNUS_API_KEY`，推理强度可通过 `UNUS_OPENAI_REASONING_EFFORT` 调整。详见[模型接入说明](docs/research/model-providers.md)。
 
 </details>

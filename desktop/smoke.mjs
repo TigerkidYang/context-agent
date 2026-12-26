@@ -46,6 +46,7 @@ async function openPage(connection) {
     chrome,
     [
       '--headless=new',
+      ...(process.env.UNUS_SMOKE_NO_SANDBOX === '1' ? ['--no-sandbox'] : []),
       '--no-first-run',
       '--disable-background-networking',
       '--disable-default-apps',
@@ -218,6 +219,16 @@ try {
       writeFileSync(file, Buffer.from((await call('Page.captureScreenshot')).data, 'base64'));
     }
   };
+  await closed();
+  await click('#model');
+  await panelIs('model');
+  await wait('document.querySelector("#subTab")');
+  await click('#subTab');
+  await wait('document.querySelector("#clientId") && document.querySelector("#applyModel").textContent === "Sign in with ChatGPT"');
+  await click('#apiTab');
+  await wait('document.querySelector("#protocol")?.options.length === 3');
+  assert.ok(await evaluate('document.querySelector("#apiKey").type === "password" && document.querySelector("#details").scrollWidth <= document.querySelector("#details").clientWidth'));
+  await escape();
   await closed();
   await wait(
     'document.querySelector("#sidebar").offsetWidth === 236 && document.querySelector(".top").offsetHeight === 46',

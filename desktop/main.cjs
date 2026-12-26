@@ -5,6 +5,7 @@ const {
   Tray,
   nativeImage,
   ipcMain,
+  shell,
   dialog,
   clipboard,
   nativeTheme,
@@ -108,6 +109,12 @@ function installBridge() {
       return fn(...args);
     });
   const connection = async () => (await connect()).connection;
+  handle('open-oauth', value => {
+    const url = new URL(value);
+    if (url.origin !== 'https://auth.openai.com' || url.username || url.password ||
+        url.pathname !== '/api/accounts/authorize') throw Error('Invalid sign-in URL');
+    return shell.openExternal(url.href);
+  });
   handle('get-connection', connection);
   handle('reconnect', connection);
   handle('pick-folder', async () => {

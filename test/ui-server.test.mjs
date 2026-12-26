@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -239,4 +240,39 @@ test('pause keeps ingest and IPC live, resume restores hooks and curation', asyn
 
 test('line counts handle repeated and reordered lines', () => {
   assert.deepEqual(lineDiff('a\nb\na\n', 'b\na\nb\n'), { added: 1, deleted: 1 });
+});
+
+test('live model changes switch inference and keep saved keys scoped to the endpoint', async t => {
+  const { api, url, dir, project, turn, event } = await fixture(t);
+  const calls = [];
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    calls.push([req.url, JSON.parse(body).model, req.headers.authorization]);
+    res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: '' } }] }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  for (const [method, path] of [['GET', 'model'], ['PUT', 'model'], ['POST', 'auth/openai/start'], ['POST', 'auth/openai/logout']])
+    assert.equal((await fetch(url + '/api/' + path, { method })).status, 401);
+  await api('projects', 'POST', project);
+  const key = 'private-key-for-test';
+  const model = { authMode: 'api-key', backend: 'openai-chat', model: 'first',
+    baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1' };
+  await api('model', 'PUT', { ...model, authMode: 'openai-oauth' }, 400);
+  await api('model', 'PUT', { ...model, baseUrl: 'http://remote.invalid' }, 400);
+  const saved = await api('model', 'PUT', { ...model, apiKey: key });
+  assert.equal(saved.hasApiKey, true);
+  assert.equal((await api('status')).model, 'first');
+  for (const value of [saved, await api('model'), await api('status'), readFileSync(join(dir, 'config.json'), 'utf8')])
+    assert.ok(!JSON.stringify(value).includes(key));
+  turn('first');
+  await event('curate_done');
+  assert.deepEqual(calls[0], ['/v1/chat/completions', 'first', 'Bearer ' + key]);
+  const next = await api('model', 'PUT', { ...model, model: 'second', baseUrl: model.baseUrl + '/other' });
+  assert.equal(next.hasApiKey, false);
+  turn('second');
+  await event('curate_done');
+  assert.deepEqual(calls.at(-1), ['/v1/other/chat/completions', 'second', undefined]);
 });
