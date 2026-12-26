@@ -33,12 +33,13 @@ Claude Code changes the transfer API while Codex writes retry tests. Both see th
 
 A passive store helps when you know what to ask. **How would Codex know the contract changed?**
 
-Jung’s *Unus Mundus* describes one reality beneath separate minds. Unus gives parallel sessions a **live, local-first shared substrate**. With a model configured, it quietly distills completed turns into shared Markdown and prepares a brief when a change matters to another session.
+Jung’s *Unus Mundus* describes one reality beneath separate minds. Unus gives parallel sessions a **live, local-first shared substrate** — whether you run multiple sessions of the same agent or work across different agents. With a model configured, it quietly distills completed turns into shared Markdown and prepares a brief when a change matters to another session.
 
 | What changes | How Unus hands it off |
 | --- | --- |
+| You run multiple sessions of one agent (parallel windows or a fresh session later). | Unus routes briefs by session ID, so sibling and new sessions of the same agent stay aligned automatically. |
 | Claude Code revises the retry contract. | A hook can bring the new rule into Codex at the next supported event. |
-| You switch tools mid-task. | Claude Code, Codex, Antigravity, OpenCode and Cursor can draw on the same project notes without copy-paste or vendor lock-in. |
+| You switch tools mid-task. | Claude Code, Codex, Cursor, Antigravity and OpenCode can draw on the same project notes without copy-paste or vendor lock-in. |
 | A test still expects the old behavior. | Trace the brief, check the decision and edit the shared doc. |
 
 ## Desktop App
