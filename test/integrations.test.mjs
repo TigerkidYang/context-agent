@@ -27,7 +27,7 @@ test('Unus CLI help, data directory precedence and plugin exports', () => {
   assert.equal(UnusPlugin, createUnusPlugin);
 });
 
-const agents = ['claude', 'codex', 'antigravity', 'opencode'];
+const agents = ['claude', 'codex', 'antigravity', 'opencode', 'cursor'];
 const doc = 'notes/decision–record.md';
 function fixture(t, split = false) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'unus integrations ')));
@@ -146,8 +146,8 @@ test('live MCP, mixed framing, redacted project queries and immediate revocation
   assert.deepEqual(data(await call(names[2], { query: 'hiddenValue' })), []);
   const recent = data(await call(names[3], { limit: 1 }));
   assert.equal(recent.length, 1);
-  assert.equal(recent[0].lastEventMs, 32);
-  assert.match(recent[0].intent, /SQLite opencode.*redacted/);
+  assert.equal(recent[0].lastEventMs, 42);
+  assert.match(recent[0].intent, /SQLite cursor.*redacted/);
   for (const [i, args] of [{}, { path: doc }, { query: 'sqlite' }, {}].entries())
     assert.match((await call(names[i], { ...args, cwd: outside })).content[0].text, /Access denied/);
   for (const path of ['../secret.md', 'C:/secret.md', 'notes/../OVERVIEW.md', 'x.txt'])
@@ -167,9 +167,9 @@ test('live MCP, mixed framing, redacted project queries and immediate revocation
 test('removing a worktree hides its sessions and history', t => {
   const { dir, cwd, cli } = fixture(t, true);
   const search = () => JSON.parse(cli('query', '--cwd', cwd, '--search', 'SQLite'));
-  assert.equal(search().length, 4);
+  assert.equal(search().length, agents.length);
   saveConfig(dir, { projects: [{ name: 'demo', paths: [cwd], agents }] });
-  assert.deepEqual(search().map(e => e.agent), ['antigravity', 'codex', 'claude']);
+  assert.deepEqual(search().map(e => e.agent), ['cursor', 'antigravity', 'codex', 'claude']);
 });
 
 test('CLI query and native OpenCode tools enforce worktree scope', async t => {

@@ -86,3 +86,9 @@ The desktop Hooks & MCP drawer uses the same generators as `hooks-config` and `m
 The name **Unus** draws on Jung's discussion of *Unus Mundus* (one world) and the collective unconscious. Agents work in separate sessions while sharing project experience and decisions.
 
 The tagline is “The collective unconscious for your coding agents.” The Chinese README carries its localized equivalent. The command, package and MCP service all use `unus`. Data defaults to `~/.unus` and environment variables use the `UNUS_` prefix.
+
+## D12. Agent registry, project lanes and Cursor
+
+The registry defines agent IDs, display names, badges, capabilities and Desktop defaults. The daemon publishes it through `GET /api/status`. Desktop shows enabled agents in registry order with Unus last. Project Settings keeps every registered agent available.
+
+Cursor uses the same profile and conversation identity for hooks, JSONL transcripts and SQLite bubbles. Read `state.vscdb` and its WAL through a private snapshot. Pair matching messages across formats one occurrence at a time so repeated prompts survive. Apply project authorization, secret redaction and echo filtering before content reaches project history. Cursor claims briefs over stdio hooks and queries the shared MCP service.

@@ -10,14 +10,7 @@ if (navigator.userAgent.includes('Electron/')) {
 }
 
 const $ = (s) => document.querySelector(s);
-const AG = [
-  { id: 'codex', name: 'Codex', m: 'CX' },
-  { id: 'claude', name: 'Claude Code', m: 'CC' },
-  { id: 'antigravity', name: 'Antigravity', m: 'AG' },
-  { id: 'opencode', name: 'OpenCode', m: 'OC' },
-];
-const AGM = Object.fromEntries(AG.map((a) => [a.id, a]));
-const LI = { codex: 0, claude: 1, antigravity: 2, opencode: 3, unus: 4 };
+let AG = [], AGM = {}, laneIds = [], LI = {};
 const esc = (s) =>
   String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const md = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -63,7 +56,7 @@ function resize() {
   cv.width = Math.round(W * dpr);
   cv.height = Math.round(H * dpr);
   cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const n = 5,
+  const n = laneIds.length,
     lh = (H - AX - 6) / n;
   lanes = [];
   for (let i = 0; i < n; i++) lanes.push({ top: AX + i * lh, h: lh });
@@ -124,12 +117,12 @@ function draw() {
   cx.fillStyle = 'rgba(255,255,255,.012)';
   cx.fillRect(nowX, AX, W - nowX, H - AX);
   cx.fillStyle = 'rgba(255,255,255,.016)';
-  cx.fillRect(0, lanes[4].top, W, lanes[4].h);
+  cx.fillRect(0, lanes[LI.unus].top, W, lanes[LI.unus].h);
   cx.strokeStyle = 'rgba(255,255,255,.045)';
   cx.lineWidth = 1;
-  for (let i = 1; i < 5; i++) {
+  for (let i = 1; i < lanes.length; i++) {
     const y = Math.round(lanes[i].top) + 0.5;
-    if (i === 4) {
+    if (i === LI.unus) {
       cx.strokeStyle = 'rgba(255,255,255,.075)';
     }
     hline(0, W, y);
@@ -150,16 +143,8 @@ function draw() {
       cx.fillText(clock(t), x, AX / 2);
     }
   }
-  // Only current membership is available. Avoid implying historical opt-in times.
-  AG.forEach((a, i) => {
-    const L = lanes[i];
-    if (selected() && !selected().agents.includes(a.id)) {
-      cx.fillStyle = HATCH;
-      cx.fillRect(0, L.top + 1, Math.min(W, nx), L.h - 1);
-    }
-  });
   for (const [s, e] of pauses) {
-    const L = lanes[4],
+    const L = lanes[LI.unus],
       x1 = Math.max(0, X(s)),
       x2 = Math.min(W, X(e ?? NOW));
     if (x2 > x1) {
@@ -170,13 +155,13 @@ function draw() {
   }
   for (const s of p.spans) {
     if ((s.end ?? NOW) < t0 || s.start > tN + 1) continue;
-    drawSpan(s, X);
+    if (lanes[LI[s.lane]]) drawSpan(s, X);
   }
   for (const d of p.dels) {
     if (d.state === 'expired') continue;
     const e = d.claimAt ?? d.invAt ?? NOW;
     if (e < t0 || d.t > tN + 1) continue;
-    drawDel(d, X);
+    if (lanes[LI[d.target]]) drawDel(d, X);
   }
   if (nx <= W + 2) {
     cx.fillStyle = 'rgba(236,236,239,.85)';
@@ -243,7 +228,7 @@ function drawSpan(s, X) {
   hits.push({ x1: x1 - 2, x2: x1 + w + 2, y1: L.top, y2: L.top + L.h, o: s, k: 'span' });
 }
 function drawDel(d, X) {
-  const CL = lanes[4],
+  const CL = lanes[LI.unus],
     TL = lanes[LI[d.target]],
     yC = CL.top + CL.h * 0.27,
     yT = TL.top + TL.h - 6;
@@ -360,6 +345,8 @@ cv.addEventListener('mouseleave', () => {
 cv.addEventListener(
   'wheel',
   (e) => {
+    const stage = $('#stage');
+    if (stage.scrollHeight > stage.clientHeight && e.deltaY && !e.shiftKey) return;
     e.preventDefault();
     viewOff = Math.max(
       0,
@@ -382,13 +369,22 @@ $('#winSeg').onclick = (e) => {
 
 /* ---------------- lanes ---------------- */
 function buildLanes() {
+  const visible = AG.filter(a => selected()?.agents.includes(a.id));
+  const ids = [...visible.map(a => a.id), 'unus'];
+  if (ids.join() === laneIds.join()) return;
+  laneIds = ids;
+  LI = Object.fromEntries(ids.map((id, i) => [id, i]));
+  $('#trace').style.minHeight = AX + ids.length * 56 + 6 + 'px';
+  hits = [];
+  hover = tipHit = null;
+  tip.classList.remove('show');
   $('#lanes').innerHTML =
-    AG.map(
+    visible.map(
       (a) =>
         '<div class="lane" data-a="' +
         a.id +
         `" title="Toggle participation in this project"><span class="badge">` +
-        a.m +
+        a.badge +
         '</span><div class="lt"><div class="nm">' +
         a.name +
         '</div><div class="st" id="st-' +
@@ -411,6 +407,7 @@ function buildLanes() {
       else toggleAgent(a);
     };
   });
+  resize();
 }
 const prevStat = {};
 function renderStats() {
@@ -454,7 +451,7 @@ $('#leftTabs').onclick = (e) => {
   renderLeft();
 };
 function evRow(e, anim) {
-  const who = e.who === 'unus' ? 'UN' : e.who == null ? 'You' : AGM[e.who].m;
+  const who = e.who === 'unus' ? 'UN' : e.who == null ? 'You' : AGM[e.who].badge;
   const interactive = e.doc || e.ref?.startsWith('b:');
   const tag = interactive ? 'button' : 'div';
   return `<${tag} class="ev${anim ? ' new' : ''}" data-r="${esc(e.ref || '')}"${e.doc ? ' data-doc="' + esc(e.doc) + '"' : ''}>
@@ -524,7 +521,7 @@ document.addEventListener('keydown', (e) => {
 $('#addProject').onclick = openModal;
 $('#settingsBtn').onclick = () => openSettings();
 $('#scrim').onclick = closeModal;
-const mSel = { codex: 1, claude: 1, antigravity: 1, opencode: 0 };
+const mSel = {};
 function openModal() {
   $('#mName').value = '';
   $('#mPath').value = '';
@@ -610,7 +607,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
     avg: stats.avgClaimMs,
   };
   const sessions = new Map([...briefs, ...turns].map((r) => [r.sessionId, r.agent]));
-  p.turns = turns.map((r, i) => {
+  p.turns = turns.filter(r => Object.hasOwn(LI, r.agent)).map((r, i) => {
     const no = stats.turns - i,
       intent = r.intent.map((t) => t.replace(/^\[[^\]]+\] /, '')).join(' · ');
     return {
@@ -628,7 +625,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
   });
   const byTurn = new Map(p.turns.map((r) => [r.id, r]));
   p.spans.push(...p.turns);
-  p.dels = briefs.map((b) => {
+  p.dels = briefs.filter(b => Object.hasOwn(LI, b.agent)).map((b) => {
     const t = sec(b.createdMs);
     // Only attribute a source if the note cites a session in this snapshot.
     const citation = b.body.match(/\nSource: *([^\n]*)\n<\/unus-note>$/)?.[1] || '';
@@ -669,7 +666,11 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
   const spanKey = (e) => JSON.stringify([e.type, e.sessionId, e.turnId, e.atMs, e.id]);
   const activity = (e, ref, html, chip = '', who = 'unus') =>
     p.events.push({ t: sec(e.atMs), ref, html, chip, who, doc: e.path || e.written?.[0] });
-  for (const e of events) {
+  const shown = (e) => {
+    const agent = e.agent || sessions.get(e.sessionId);
+    return agent ? Object.hasOwn(LI, agent) : e.type !== 'turn_event';
+  };
+  for (const e of events.filter(shown)) {
     const t = sec(e.atMs),
       turn = byTurn.get(turnKey(e)),
       target = sessions.get(e.sessionId);
@@ -697,7 +698,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
       case 'curate_start':
       case 'brief_start': {
         const curate = e.type === 'curate_start';
-        const route = target ? ' → ' + AGM[target].m : '';
+        const route = target ? ' → ' + AGM[target].badge : '';
         const text = curate ? 'Curation' : 'Brief' + route;
         open.set(key, {
           id: ref,
@@ -764,7 +765,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
         break;
     }
   }
-  for (const e of spans) {
+  for (const e of spans.filter(shown)) {
     const curate = e.type === 'curate_done',
       target = sessions.get(e.sessionId);
     const id = completed.get(spanKey(e)) || spanKey(e);
@@ -775,7 +776,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
       end: sec(e.atMs),
       id,
       doc: e.written?.[0],
-      label: curate ? 'Curation' : e.id ? 'Brief → ' + (AGM[target]?.m || '') : 'Brief · Silent',
+      label: curate ? 'Curation' : e.id ? 'Brief → ' + (AGM[target]?.badge || '') : 'Brief · Silent',
       changes: e.changes,
     });
   }
@@ -837,7 +838,7 @@ cv.addEventListener('click', () => {
 });
 
 function refreshLanes() {
-  for (const { id } of [...AG, { id: 'unus' }]) {
+  for (const id of laneIds) {
     const el = $('#st-' + id),
       lane = el.closest('.lane');
     const on = id === 'unus' ? status && !status.paused : selected()?.agents.includes(id);
@@ -887,7 +888,7 @@ function renderLeft() {
         .map(
           (d, i) =>
             `<button class="br-row br-grid" data-r="${esc(d.id)}">
-        <span class="cell m">${esc(briefLabel(d.bid))}</span><span class="route">${AGM[d.source]?.m || 'UN'} <i>→</i>${AGM[d.target].m}</span>
+        <span class="cell m">${esc(briefLabel(d.bid))}</span><span class="route">${AGM[d.source]?.badge || 'UN'} <i>→</i>${AGM[d.target].badge}</span>
         <span class="chip">${stateTxt(d.state)}</span><span class="cell m" data-wait="${i}">${waitText(d)}</span>
         <span class="cell">${md(d.summary)}</span></button>`,
         )
@@ -900,7 +901,7 @@ function renderLeft() {
           (
             r,
           ) => `<div class="tr-row tr-grid" data-r="${esc(r.id)}" title="${esc(r.turnId + ' · ' + r.tools.join(', '))}">
-        <span class="cell m">${clock(r.start)}</span><span class="who">${AGM[r.agent].m}</span>
+        <span class="cell m">${clock(r.start)}</span><span class="who">${AGM[r.agent].badge}</span>
         <span class="cell m">#${r.no}</span><span class="cell" title="${esc(r.intent)}">${esc(r.intent)}</span>
         <span class="files" title="${esc(r.files.join(', '))}">${esc(r.files.join(', '))}</span><span class="chip">${r.result}</span></div>`,
         )
@@ -1232,7 +1233,7 @@ function renderProjects() {
       .filter((p) => [p.name, ...p.paths].some((s) => s.toLowerCase().includes(q)))
       .map((p) => {
         const badges = AG.filter((a) => p.agents.includes(a.id))
-          .map((a) => `<span title="${a.name}">${a.m}</span>`)
+          .map((a) => `<span title="${a.name}">${a.badge}</span>`)
           .join('');
         return `<button class="project" aria-current="${p.id === selectedId}" data-project="${esc(p.id)}" title="${esc([p.name, ...p.paths].join('\n'))}">
         <span class="name">${esc(p.name)}</span><span class="ags">${badges}</span>
@@ -1319,8 +1320,8 @@ function showHooks() {
   }
   showPanel('hooks', Object.entries(status.hooks).map(([id, config]) =>
     `<section class="fl"><strong>${AGM[id].name}</strong>
-      ${block(id === 'opencode' ? 'Push · Plugin' : 'Push · Hook', config)}
-      ${block('Pull · MCP · ' + (id === 'codex' ? 'TOML' : 'JSON'), status.mcp?.[id])}</section>`
+      ${block(config.plugin ? 'Push · Plugin' : 'Push · Hook', config)}
+      ${block('Pull · MCP · ' + (typeof status.mcp?.[id] === 'string' ? 'TOML' : 'JSON'), status.mcp?.[id])}</section>`
   ).join(''));
   for (const button of document.querySelectorAll('[data-copy]'))
     button.onclick = () => copyText(snippets[button.dataset.copy]);
@@ -1361,7 +1362,7 @@ function renderAgents() {
   if (!$('#agents').children.length) {
     $('#agents').innerHTML = AG.map(
       (a) =>
-        `<button class="arow" data-a="${a.id}"><span class="badge">${a.m}</span>
+        `<button class="arow" data-a="${a.id}"><span class="badge">${a.badge}</span>
       <span class="grow">${a.name}<span class="d"></span></span><span class="tg"></span></button>`,
     ).join('');
   }
@@ -1520,6 +1521,11 @@ function updateStatus(next) {
   if (next?.paused && !status?.paused) pauses.push([NOW, null]);
   if (!next?.paused && status?.paused) pauses.at(-1)[1] = NOW;
   status = next;
+  if (status) {
+    AG = status.agents;
+    AGM = Object.fromEntries(AG.map(a => [a.id, a]));
+    for (const a of AG) mSel[a.id] ??= a.defaultEnabled;
+  }
   $('#daemonBtn').classList.toggle('off', !status || status.paused);
   $('#daemonTxt').textContent = !status ? 'Reconnecting…' : status.paused ? 'Paused' : 'Unus running';
   $('#model').textContent = status?.model || status?.provider || (status ? 'Ingest only' : '');
@@ -1577,6 +1583,7 @@ async function loadSnapshot(ticket, preferred, full) {
       $('#projPath').textContent = selected()?.paths[0] || '';
       $('#projPath').title = $('#projPath').textContent;
       $('#projName').title = $('#projName').textContent;
+      buildLanes();
       renderProjects();
       renderAgents();
     }
@@ -1707,7 +1714,6 @@ function loop(ts) {
   requestAnimationFrame(loop);
 }
 buildLanes();
-resize();
 $('#daemonTxt').textContent = 'Connecting…';
 $('#projName').title = $('#projName').textContent = 'Add project';
 renderProjects();

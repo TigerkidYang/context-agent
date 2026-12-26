@@ -410,7 +410,11 @@ button:focus-visible,
 .stage {
   position: relative;
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+}
+#trace {
+  position: relative;
+  height: 100%;
 }
 .lanes {
   position: absolute;

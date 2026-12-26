@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join, posix, resolve } from 'node:path';
 import { canonical, isAncestor, normalizePath, rejectLink, safeDir } from '../platform/paths.js';
 import { gitProbe } from '../platform/git.js';
-import { hashKey, type Agent, type Project } from '../model/types.js';
+import { agents as all, hashKey, type Agent, type Project } from '../model/types.js';
 
 export interface ProjectConfig {
   name: string;
@@ -14,7 +14,6 @@ export interface AppConfig {
   projects: ProjectConfig[];
 }
 
-const all: Agent[] = ['claude', 'codex', 'antigravity', 'opencode'];
 const key = (p: string) => /^(?:[a-z]:\/|\/\/)/i.test(p) ? p.toLowerCase() : p;
 function absolute(input: string, relative = false) {
   if (!input || input.includes('\0')) throw Error('Invalid path');
@@ -147,7 +146,8 @@ export function policy(config: AppConfig, selected: Agent[]) {
       } catch { /* untrusted host path */ }
     }
   }
-  return { ids, agents, match, count: config.projects.length,
+  const paths = (agent: Agent) => bindings.filter(b => b.agents.includes(agent)).map(b => b.rootPath);
+  return { ids, agents, match, paths, count: config.projects.length,
     projects: new Set(bindings.filter(b => b.agents.some(a => agents.includes(a))).map(b => b.project.id)) };
 }
 export type Policy = ReturnType<typeof policy>;

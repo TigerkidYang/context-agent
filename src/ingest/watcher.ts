@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
+import { transcripts } from './cursor.js';
 import { transcriptPath } from './antigravity.js';
 import { join } from 'node:path';
 import { roots } from '../platform/paths.js';
@@ -25,10 +26,12 @@ export function watcher(store: Store, policy: Policy, notify: (event: UnifiedEve
       const next = new Map<string, string>();
       const changed = new Set<string>();
       for (const name of Object.keys(checks[agent])) {
-        const path = join(root, name);
+        const path = join(agent === 'cursor' ? hosts.cursorStorage : root, name);
         const main = stamp(path);
         if (main) next.set(path, main + '/' + stamp(path + '-wal'));
       }
+      if (agent === 'cursor')
+        for (const path of transcripts(root)) next.set(path, stamp(path));
       if (agent === 'claude' || agent === 'codex') {
         const claude = agent === 'claude';
         for (const path of walk(

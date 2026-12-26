@@ -38,7 +38,7 @@ Claude Code 在改转账接口，Codex 同时在写重试测试。它们看得�
 | 协作场景 | Unus 如何交接 |
 | --- | --- |
 | Claude Code 修改了重试规则。 | 下次触发支持的钩子时，Codex 就能收到已备好的新规则。 |
-| 任务中途换了工具。 | Claude Code、Codex、Antigravity 和 OpenCode 可以共用一套项目文档，无需复制对话，也不必绑定一家厂商。 |
+| 任务中途换了工具。 | Claude Code、Codex、Antigravity、OpenCode 和 Cursor 可以共用一套项目文档，无需复制对话，也不必绑定一家厂商。 |
 | 测试仍按旧规则断言。 | 沿时间线查看简报，核对决策，直接修订共享文档。 |
 
 ## 桌面应用
@@ -55,6 +55,7 @@ Claude Code 在改转账接口，Codex 同时在写重试测试。它们看得�
 | Codex CLI 和桌面版 | `SessionStart`、`UserPromptSubmit`，需授予信任 | stdio MCP |
 | Antigravity | `SessionStart`、`PreInvocation`，实际注入效果待验证 | stdio MCP |
 | OpenCode | v1 插件 · `experimental.chat.system.transform` | 原生工具和 stdio MCP |
+| Cursor | `sessionStart`、`beforeSubmitPrompt` | stdio MCP |
 
 主动推送需要守护进程运行，并获得宿主授权。即使守护进程已停止，MCP 仍可读取已存文档、搜索历史和列出近期会话。
 
@@ -70,7 +71,7 @@ npm link
 unus project add /workspace/ledger-service --agents claude,codex
 ```
 
-省略 `--agents` 即可允许全部四个智能体。跳过 `npm link` 时，用 `node dist/cli.js` 代替 `unus`。
+省略 `--agents` 即可允许全部已注册的智能体。跳过 `npm link` 时，用 `node dist/cli.js` 代替 `unus`。
 
 ### 2. 启动守护进程或桌面应用
 
@@ -90,6 +91,8 @@ unus mcp-config --agent codex
 ```
 
 将输出的配置片段合并到宿主配置中，并在 Codex 中信任钩子。Codex 的 MCP 配置使用 TOML。把参数换成 `--agent claude`，即可为 Claude Code 生成配置。也可以从桌面应用的「Hook 配置 · MCP」抽屉复制。
+
+使用 Cursor 时，请先在项目设置中启用它。将 `unus hooks-config --agent cursor` 的输出合并到 `.cursor/hooks.json` 或 `~/.cursor/hooks.json`，将 `unus mcp-config --agent cursor` 的输出合并到 `.cursor/mcp.json`。Unus 会读取本地会话记录和 Cursor 全局存储的只读快照。
 
 <details>
 <summary>存储目录与本地界面</summary>
@@ -121,7 +124,7 @@ Windows NSIS 安装包或 macOS DMG 和 ZIP 文件位于 `desktop/dist/`。[发�
 
 ## 架构
 
-![四个本地读取器汇集会话，形成共享索引和 Markdown 文档。钩子或插件送达简报，MCP 提供按需查询。](assets/architecture.svg)
+![本地读取器汇集会话，形成共享索引和 Markdown 文档。钩子或插件送达简报，MCP 提供按需查询。](assets/architecture.svg)
 
 Unus 用 SQLite 索引本地会话。配置模型后，模型会更新共享的 Markdown 文档，对照各会话最近的工作判断变化是否相关。没有新信息时，Unus 可以保持安静。宿主通过钩子或插件领取已备好的简报，智能体也可以通过 MCP 深入查询。
 

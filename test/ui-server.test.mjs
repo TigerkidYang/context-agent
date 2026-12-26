@@ -94,7 +94,10 @@ test('local discovery, auth on reads, writes and streams, safe status', async t 
   assert.equal(status.provider, 'mock');
   assert.equal(status.model, 'mock');
   assert.ok(!JSON.stringify(status).includes(token));
-  assert.deepEqual(Object.keys(status.hooks), ['claude', 'codex', 'antigravity', 'opencode']);
+  assert.deepEqual(Object.keys(status.hooks), ['claude', 'codex', 'antigravity', 'opencode', 'cursor']);
+  assert.deepEqual(status.agents.map(a => a.id), Object.keys(status.hooks));
+  assert.deepEqual(status.agents.map(a => a.badge), ['CC', 'CX', 'AG', 'OC', 'CU']);
+  assert.deepEqual(status.agents.at(-1).capabilities, { ingest: true, push: true, pull: true });
   assert.deepEqual(Object.keys(status.mcp), Object.keys(status.hooks));
 });
 

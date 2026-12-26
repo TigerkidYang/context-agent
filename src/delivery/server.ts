@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { endpoint, receive, type Packet } from '../platform/ipc.js';
 import { rejectLink, roots } from '../platform/paths.js';
 import type { Store } from '../store/db.js';
-import type { Agent } from '../model/types.js';
+import { isAgent, type Agent } from '../model/types.js';
 import type { Policy } from '../store/config.js';
 import { Collector } from '../ingest/collector.js';
 import { claimCold } from '../agent/inject.js';
@@ -22,7 +22,7 @@ type Access = {
 function claim(store: Store, req: Packet, { policy, cold, onClaim, paused, telemetry }: Access, retryCold?: boolean) {
   if (paused) return;
   const { agent, sessionId, cwd, workspacePaths } = req;
-  if ((agent !== 'claude' && agent !== 'codex' && agent !== 'antigravity' && agent !== 'opencode') ||
+  if (!isAgent(agent) ||
       typeof sessionId !== 'string' || !sessionId.trim() || !policy.agents.includes(agent)) return;
   const now = Date.now();
   const result = store.transaction(() => {

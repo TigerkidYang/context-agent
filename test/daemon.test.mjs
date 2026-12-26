@@ -39,6 +39,8 @@ function fixture(t) {
     ...process.env,
     CLAUDE_CONFIG_DIR: join(root, 'a'),
     CODEX_HOME: join(root, 'b'),
+    CURSOR_HOME: join(root, 'cursor'),
+    CURSOR_GLOBAL_STORAGE: join(root, 'storage'),
     XDG_DATA_HOME: join(root, 'c'),
     ANTIGRAVITY_HOME: join(root, 'd'),
   };
@@ -81,7 +83,7 @@ function fixture(t) {
     if (configured) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, 'config.json'), JSON.stringify({ projects: [
-        { name: 'A', paths: [cwd], agents: ['claude', 'codex', 'antigravity', 'opencode'] },
+        { name: 'A', paths: [cwd], agents: ['claude', 'codex', 'antigravity', 'opencode', 'cursor'] },
       ] }));
     }
     codex({ id: 'b', cwd }, 'session_meta');
@@ -400,6 +402,12 @@ test('CLI prints absolute hook paths without installing and stops via authentica
       );
     }
   }
+  const cursor = await cli('hooks-config', '--agent', 'cursor');
+  assert.equal(cursor.version, 1);
+  for (const name of ['sessionStart', 'beforeSubmitPrompt'])
+    assert.match(cursor.hooks[name][0].command, /--agent cursor/);
+  const mcp = await cli('mcp-config', '--agent', 'cursor');
+  assert.deepEqual(mcp.mcpServers.unus.args.slice(1), ['--data-dir', dir, '--agent', 'cursor']);
   const config = await cli('hooks-config', '--agent', 'antigravity');
   const command = config['unus'].SessionStart[0].hooks[0].command;
   const rules = [{ hooks: [{ type: 'command', command, timeout: 10 }] }];
@@ -470,7 +478,7 @@ test('project CLI hot reloads opt-in, binds multiple roots and blocks unrelated 
   assert.equal(removed.configuredProjects, 0);
   assert.equal(removed.projects, 0);
   assert.equal(removed.claimed, 0);
-  assert.equal(cli('add', cwd, '--name', 'A')[0].agents.length, 4);
+  assert.equal(cli('add', cwd, '--name', 'A')[0].agents.length, 5);
   assert.deepEqual(cli('remove', 'A'), []);
 });
 
@@ -618,4 +626,32 @@ test('initial scan and revoked queued work make zero model calls', async t => {
   await sleep(2300);
   assert.equal(existsSync(calls), false);
   assert.equal((await ipc({ op: 'ping' })).configuredProjects, 0);
+});
+
+test('Cursor sessionStart claims once, fails open and filters watched echoes', async t => {
+  const { dir, cwd, start, env, stop } = fixture(t);
+  const input = { conversation_id: 'cursor-chat', workspace_roots: [cwd], hook_event_name: 'sessionStart' };
+  function invoke(payload) {
+    const r = spawnSync(process.execPath, ['dist/entry/hook.js', '--agent', 'cursor', '--data-dir', dir],
+      { env, encoding: 'utf8', input: JSON.stringify(payload), timeout: 3000 });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  }
+  assert.deepEqual(invoke(input), {});
+  const store = await start(true);
+  const { project_id } = store.query("SELECT project_id FROM sessions WHERE agent='codex'").get();
+  writeFileSync(join(dir, 'projects', project_id, 'OVERVIEW.md'), '# Overview\n- Use SQLite for storage');
+  assert.deepEqual(invoke({ ...input, hook_event_name: 'afterFileEdit' }), {});
+  const result = invoke(input);
+  assert.deepEqual(Object.keys(result), ['additional_context']);
+  assert.match(result.additional_context, /Use SQLite for storage/);
+  assert.deepEqual(invoke({ session_id: 'cursor-chat', cwd, hook_event_name: 'beforeSubmitPrompt' }), {});
+  const folder = join(env.CURSOR_HOME, 'projects', 'test', 'agent-transcripts');
+  mkdirSync(folder, { recursive: true });
+  appendFileSync(join(folder, 'cursor-chat.jsonl'),
+    JSON.stringify({ role: 'user', content: result.additional_context }) + '\n');
+  await until(() => store.query("SELECT id FROM injections WHERE state='echoed'").get());
+  assert.equal(store.events().find(e => e.agent === 'cursor').origin, 'injected');
+  await stop();
+  assert.deepEqual(invoke(input), {});
 });

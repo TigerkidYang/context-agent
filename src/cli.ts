@@ -10,9 +10,9 @@ import { join, resolve } from 'node:path';
 import { defaultDir } from './platform/paths.js';
 import { projectCommand } from './store/config.js';
 import { Store } from './store/db.js';
-import { agents, doctor, sync } from './ingest/sync.js';
+import { agents, isAgent, type Agent } from './model/types.js';
+import { doctor, sync } from './ingest/sync.js';
 import { digest } from './ingest/digest.js';
-import type { Agent } from './model/types.js';
 import { createProvider, loadEnv, type Backend } from './agent/provider.js';
 import { replay } from './replay/offline.js';
 
@@ -69,7 +69,7 @@ async function main() {
   }
   if (cmd === 'hooks-config' || cmd === 'mcp-config') {
     const agent = v.agent?.[0] ?? 'claude';
-    if (!agents.includes(agent as Agent) || (selected.length > 1 && v.agent))
+    if (!isAgent(agent) || (selected.length > 1 && v.agent))
       throw Error('usage');
     return cmd === 'hooks-config' ? hooksConfig(dir, agent) : mcpConfig(dir, agent);
   }

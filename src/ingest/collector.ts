@@ -188,10 +188,11 @@ export class Collector {
     slot = 0,
     refsOnly = false,
     bodies: string[] = input.text ? [input.text] : [],
+    existingId?: string,
   ) {
     const ms = typeof time === 'number' ? time : Date.parse(string(time));
     const e: Draft = {
-      id: hashKey(s.id, key, slot),
+      id: existingId ?? hashKey(s.id, key, slot),
       agent: this.agent,
       sessionId: s.id,
       projectId: s.projectId,
@@ -275,9 +276,9 @@ export class Collector {
       if (!this.policy || this.accepted || !path.endsWith('.jsonl')) this.store.source(id, this.agent, path, old, 'degraded');
     }
   }
-  sql(name: string, read: (db: DatabaseSync, cursor: Row) => void) {
-    this.source(join(this.root, name), (cursor) => {
-      snapshot(this.store.dir, join(this.root, name), (db) => read(db, cursor));
+  sql(name: string, read: (db: DatabaseSync, cursor: Row) => void, root = this.root) {
+    this.source(join(root, name), (cursor) => {
+      snapshot(this.store.dir, join(root, name), (db) => read(db, cursor));
       return cursor;
     });
   }

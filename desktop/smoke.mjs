@@ -191,7 +191,13 @@ try {
     stale.onerror();
     return shared && stream !== stale && stream.readyState !== EventSource.CLOSED;
   })()`));
-  assert.equal(await evaluate('document.querySelectorAll(".lane").length'), 5);
+  async function checkLanes(ids) {
+    const expected = [...ids, 'unus'];
+    await wait('JSON.stringify(Array.from(document.querySelectorAll(".lane"), el => el.dataset.a)) === ' +
+      JSON.stringify(JSON.stringify(expected)));
+    assert.ok(await evaluate('LI.unus === lanes.length - 1 && lanes.every(l => l.h >= 56)'));
+  }
+  await checkLanes([]);
   assert.equal(await evaluate('document.title'), 'Unus');
   assert.equal(await evaluate('document.querySelector(".lane:last-child .nm").textContent'), 'Unus');
   assert.equal(await evaluate('document.querySelector(".lane:last-child .badge").textContent'), 'UN');
@@ -231,16 +237,26 @@ try {
   await wait('document.querySelector(".project").textContent.includes("repo")');
   await click('#hookBtn');
   await panelIs('hooks');
-  const { hooks: push, mcp } = await api('status');
+  const { agents: registry, hooks: push, mcp } = await api('status');
   const hooks = Object.keys(push).flatMap(id => [push[id], mcp[id]]);
-  assert.equal(hooks.length, 8);
+  assert.equal(hooks.length, registry.length * 2);
   for (const [i, snippet] of hooks.entries()) {
     await click(`[data-copy="${i}"]`);
     assert.equal(await evaluate('window.copied'), typeof snippet === 'string' ? snippet : JSON.stringify(snippet, null, 2));
   }
   await escape();
   await closed();
+  await click('.lane[data-a=antigravity]');
+  await checkLanes(['claude', 'codex']);
+  await wait('!mutating');
   await click('.lane[data-a=codex]');
+  await checkLanes(['claude']);
+  assert.ok(await evaluate(`(() => {
+    const hidden = { agent: 'cursor', sessionId: 'hidden' };
+    const p = projectView({ ...snapshot, turns: [hidden], briefs: [hidden],
+      events: [{ ...hidden, type: 'turn_event' }], spans: [hidden] });
+    return !p.turns.length && !p.dels.length && !p.events.some(e => e.who === 'cursor') && !p.spans.length;
+  })()`));
   await until(async () => !(await api('projects'))[0].agents.includes('codex'), 'lane patch');
   await wait('!mutating');
   await click('#daemonBtn');
@@ -468,7 +484,21 @@ try {
   await click('#settingsBtn');
   await panelIs('settings');
   await capture('-settings');
-  await click('#agents [data-a=codex]');
+  for (const { id: agent } of registry) {
+    if (agent === 'claude') continue;
+    await click('#agents [data-a=' + agent + ']');
+    await wait('!mutating && !!document.querySelector(".lane[data-a=' + agent + ']")');
+  }
+  await checkLanes(registry.map(a => a.id));
+  await size(1050, 680);
+  await wait('innerWidth===1050 && W===cv.offsetWidth');
+  assert.ok(await evaluate(`(() => {
+    const stage = document.querySelector('#stage');
+    stage.scrollTop = stage.scrollHeight;
+    const bottom = document.querySelector('.lane.unus').getBoundingClientRect().bottom;
+    return bottom <= stage.getBoundingClientRect().bottom && LI.unus === lanes.length - 1;
+  })()`));
+  await size(1440, 900);
   await until(async () => (await api('projects'))[0].agents.includes('codex'), 'settings patch');
   await wait('!mutating');
   await click('#addPath');

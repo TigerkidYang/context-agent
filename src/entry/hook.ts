@@ -1,3 +1,4 @@
+import { isAgent } from '../model/types.js';
 import { defaultDir } from '../platform/paths.js';
 import { requestIpc } from '../platform/ipc.js';
 
@@ -8,7 +9,7 @@ function option(name: string) {
 
 async function hook() {
   const agent = option('agent');
-  if (agent !== 'claude' && agent !== 'codex' && agent !== 'antigravity') return {};
+  if (!isAgent(agent) || agent === 'opencode') return {};
   const dir = option('data-dir') ?? defaultDir;
   const chunks: Buffer[] = [];
   let size = 0;
@@ -19,10 +20,14 @@ async function hook() {
   }
   const input = JSON.parse(Buffer.concat(chunks).toString());
   const ag = agent === 'antigravity';
-  const sessionId = ag ? input.conversationId : input.session_id;
+  const cursor = agent === 'cursor';
+  const sessionId = cursor ? input.conversation_id || input.session_id :
+    ag ? input.conversationId : input.session_id;
   const eventName = ag ? input.hookEventName : input.hook_event_name;
   if (typeof sessionId !== 'string' || !sessionId.trim()) return {};
-  if (eventName !== 'SessionStart' && eventName !== (ag ? 'PreInvocation' : 'UserPromptSubmit'))
+  if (cursor) {
+    if (eventName !== 'sessionStart' && eventName !== 'beforeSubmitPrompt') return {};
+  } else if (eventName !== 'SessionStart' && eventName !== (ag ? 'PreInvocation' : 'UserPromptSubmit'))
     return {};
   // Validate optional host context without forwarding it or claiming for the parent.
   if (ag) {
@@ -31,7 +36,8 @@ async function hook() {
     for (const n of [invocationNum, initialNumSteps])
       if (n != null && (!Number.isInteger(n) || n < 0)) return {};
   }
-  const workspacePaths = ag && Array.isArray(input.workspacePaths) ? input.workspacePaths : undefined;
+  const paths = cursor ? input.workspace_roots : ag ? input.workspacePaths : undefined;
+  const workspacePaths = Array.isArray(paths) ? paths : undefined;
   const reply = await requestIpc(
     dir,
     {
@@ -48,6 +54,7 @@ async function hook() {
   );
   const body = reply?.body;
   if (typeof body !== 'string' || !body.trim()) return {};
+  if (cursor) return { additional_context: body };
   if (ag) {
     const systemMessage = { systemMessage: body, metadata: { source: 'unus' } };
     return { injectSteps: [{ systemMessage }] };

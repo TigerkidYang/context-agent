@@ -1,6 +1,18 @@
 import { createHash } from 'node:crypto';
 
-export type Agent = 'claude' | 'codex' | 'antigravity' | 'opencode';
+const capabilities = { ingest: true, push: true, pull: true };
+export const AGENTS = [
+  { id: 'claude', name: 'Claude Code', badge: 'CC', defaultEnabled: true, capabilities },
+  { id: 'codex', name: 'Codex', badge: 'CX', defaultEnabled: true, capabilities },
+  { id: 'antigravity', name: 'Antigravity', badge: 'AG', defaultEnabled: true, capabilities },
+  { id: 'opencode', name: 'OpenCode', badge: 'OC', defaultEnabled: false, capabilities },
+  { id: 'cursor', name: 'Cursor', badge: 'CU', defaultEnabled: false, capabilities },
+] as const;
+export type Agent = typeof AGENTS[number]['id'];
+export const agents = AGENTS.map(a => a.id);
+export function isAgent(value: unknown): value is Agent {
+  return AGENTS.some(a => a.id === value);
+}
 
 export type Activity = 'unknown' | 'active' | 'waiting' | 'idle' | 'ended' | 'error';
 

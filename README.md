@@ -38,7 +38,7 @@ Jung’s *Unus Mundus* describes one reality beneath separate minds. Unus gives 
 | What changes | How Unus hands it off |
 | --- | --- |
 | Claude Code revises the retry contract. | A hook can bring the new rule into Codex at the next supported event. |
-| You switch tools mid-task. | Claude Code, Codex, Antigravity and OpenCode can draw on the same project notes without copy-paste or vendor lock-in. |
+| You switch tools mid-task. | Claude Code, Codex, Antigravity, OpenCode and Cursor can draw on the same project notes without copy-paste or vendor lock-in. |
 | A test still expects the old behavior. | Trace the brief, check the decision and edit the shared doc. |
 
 ## Desktop App
@@ -55,6 +55,7 @@ Follow the handoff across five lanes. Open the brief to see which retry rule rea
 | Codex CLI & Desktop | `SessionStart`, `UserPromptSubmit` · requires trust | stdio MCP |
 | Antigravity | `SessionStart`, `PreInvocation` · pending live verification | stdio MCP |
 | OpenCode | v1 plugin · `experimental.chat.system.transform` | Native tools and stdio MCP |
+| Cursor | `sessionStart`, `beforeSubmitPrompt` | stdio MCP |
 
 Push requires a running daemon and host permission. MCP can read stored documents, search history and list recent sessions even when the daemon is offline.
 
@@ -70,7 +71,7 @@ npm link
 unus project add /workspace/ledger-service --agents claude,codex
 ```
 
-Omit `--agents` to allow all four agents. To skip linking, use `node dist/cli.js` in place of `unus`.
+Omit `--agents` to allow all registered agents. To skip linking, use `node dist/cli.js` in place of `unus`.
 
 ### 2. Run the daemon or desktop app
 
@@ -90,6 +91,8 @@ unus mcp-config --agent codex
 ```
 
 Merge the printed snippets into the host configuration, then approve the hooks in Codex. Codex MCP uses TOML. Repeat for Claude Code with `--agent claude`. You can also copy snippets from the desktop Hook / MCP drawer.
+
+For Cursor, enable it in Project Settings. Merge the output of `unus hooks-config --agent cursor` into `.cursor/hooks.json` or `~/.cursor/hooks.json`, and `unus mcp-config --agent cursor` into `.cursor/mcp.json`. Unus reads local agent transcripts and a read-only snapshot of Cursor's global storage.
 
 <details>
 <summary>Storage and local UI</summary>
@@ -121,7 +124,7 @@ Find the Windows NSIS installer or macOS DMG and ZIP files in `desktop/dist/`. T
 
 ## Architecture
 
-![Four local readers feed a shared project index and Markdown notes. Hooks and a plugin deliver briefs. MCP handles queries.](assets/architecture.svg)
+![Local readers feed a shared project index and Markdown notes. Hooks and a plugin deliver briefs. MCP handles queries.](assets/architecture.svg)
 
 Unus indexes local sessions in SQLite. A configured model updates shared Markdown, compares changes with each session’s recent work and can stay silent when there’s nothing new to share. A host hook or plugin picks up a ready brief. MCP lets agents dig deeper on demand.
 

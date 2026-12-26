@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { defaultDir } from '../platform/paths.js';
-import type { Agent } from '../model/types.js';
+import { isAgent } from '../model/types.js';
 import { QueryError, queryText, tools } from '../store/query.js';
 
 const { values } = parseArgs({ options: {
@@ -11,7 +11,8 @@ const { values } = parseArgs({ options: {
   agent: { type: 'string' },
 } });
 const dir = resolve(values['data-dir']);
-const agent = values.agent as Agent | undefined;
+if (values.agent !== undefined && !isAgent(values.agent)) throw Error('Unknown agent');
+const agent = values.agent;
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);

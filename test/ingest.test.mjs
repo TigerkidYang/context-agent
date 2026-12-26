@@ -5,6 +5,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
+import { policy } from '../dist/store/config.js';
 import { Store } from '../dist/store/db.js';
 import { writeDoc } from '../dist/store/docs.js';
 import { sync, doctor } from '../dist/ingest/sync.js';
@@ -13,7 +14,7 @@ import { digest } from '../dist/ingest/digest.js';
 function fixture(t, agent) {
   const dir = mkdtempSync(join(tmpdir(), 'unus-test-'));
   const hosts = Object.fromEntries(
-    ['claude', 'codex', 'opencode', 'antigravity'].map((a) => [a, join(dir, a)]),
+    ['claude', 'codex', 'opencode', 'antigravity', 'cursor', 'cursorStorage'].map((a) => [a, join(dir, a)]),
   );
   const root = hosts[agent];
   mkdirSync(root);
@@ -324,4 +325,108 @@ test('schema matches the finalized DDL and known delivery echoes stay out of tur
   run();
   assert.equal(store.events()[1].origin, 'injected');
   assert.equal(digest(store.events()).length, 1);
+});
+
+test('Cursor flat and nested transcripts resume across blocks and suppress injected notes', t => {
+  const { json, store, run, replay, dir } = fixture(t, 'cursor');
+  const file = 'projects/demo/agent-transcripts/a/a.jsonl';
+  json(file, { cwd: dir, role: 'user', message: { content: [
+    { type: 'text', text: '<user_query>\nRead password=hidden\n</user_query>' },
+  ] } }, { role: 'assistant', message: { content: [
+    { type: 'text', text: 'Checking' },
+    { type: 'tool_use', id: 'call', name: 'read_file', input: { file_path: 'src/index.ts' } },
+  ] } });
+  assert.equal(run({ limit: 2 }).added, 2);
+  assert.equal(run().added, 1);
+  json(file, { role: 'user', message: { content: [
+    { type: 'tool_result', tool_use_id: 'call', content: 'token=hidden' },
+  ] } }, { role: 'assistant', content: 'Finished' });
+  json('projects/demo/agent-transcripts/b.jsonl',
+    { cwd: dir, role: 'user', content: '<unus-note>hidden</unus-note>' });
+  assert.equal(run().added, 3);
+  const events = store.events();
+  assert.deepEqual(events.map(e => e.kind),
+    ['user_input', 'assistant_reply', 'tool_call', 'tool_result', 'assistant_reply', 'system']);
+  assert.equal(events[2].files[0].path, 'src/index.ts');
+  assert.equal(events[3].meta.callId, 'call');
+  assert.equal(events[5].origin, 'injected');
+  assert.doesNotMatch(JSON.stringify(events), /hidden/);
+  assert.equal(digest(events)[0].complete, true);
+  assert.equal(store.query("SELECT count(*) n FROM sessions WHERE agent='cursor'").get().n, 2);
+  replay();
+});
+
+test('Cursor snapshots a live WAL and pairs repeated messages across sources in either order', t => {
+  const { hosts, store, dir, json, run, replay } = fixture(t, 'cursor');
+  mkdirSync(hosts.cursorStorage);
+  const file = 'projects/demo/agent-transcripts/thread.jsonl';
+  const prompt = { role: 'user', content: 'Repeat', cwd: dir };
+  json(file, prompt, prompt);
+  assert.equal(run().added, 2);
+  const path = join(hosts.cursorStorage, 'state.vscdb');
+  const db = new DatabaseSync(path);
+  try {
+    db.exec('PRAGMA journal_mode=WAL; CREATE TABLE cursorDiskKV(key TEXT PRIMARY KEY, value BLOB)');
+    const insert = (key, value) => db.prepare('INSERT OR REPLACE INTO cursorDiskKV VALUES(?,?)')
+      .run(key, Buffer.from(JSON.stringify(value)));
+    insert('composerData:thread', { workspacePath: dir });
+    insert('bubbleId:thread:1', { type: 1, text: 'Repeat' });
+    insert('bubbleId:thread:2', { type: 1, text: 'Repeat' });
+    insert('bubbleId:thread:3', { type: 2, text: 'Answer' });
+    db.exec('BEGIN IMMEDIATE');
+    const before = readFileSync(path + '-wal');
+    assert.equal(run().added, 1);
+    assert.deepEqual(readFileSync(path + '-wal'), before);
+    db.exec('COMMIT');
+    json(file, { role: 'assistant', content: 'Answer' });
+    assert.equal(run().added, 0);
+    assert.deepEqual(store.events().map(e => e.refs.length), [2, 2, 2]);
+    assert.equal(run().deduplicated, 0);
+    replay();
+    insert('bubbleId:thread:3', { type: 2, text: 'Updated' });
+    assert.equal(run().updated, 1);
+    insert('composerData:db-only', { cwd: dir });
+    insert('bubbleId:db-only:a', { type: 1, text: 'Inspect' });
+    insert('bubbleId:db-only:b', { type: 2, toolFormerData: {
+      name: 'run_terminal_cmd', params: '{"command":"echo token=hidden"}', result: 'secret=hidden',
+    } });
+    assert.equal(run().added, 3);
+    assert.deepEqual(store.events().slice(-3).map(e => e.kind), ['user_input', 'command', 'tool_result']);
+    assert.doesNotMatch(JSON.stringify(store.events()), /hidden/);
+    replay();
+  } finally {
+    db.close();
+  }
+});
+
+test('Cursor infers only configured projects and joins headers to standalone bubbles', t => {
+  const { hosts, dir, json, run, store } = fixture(t, 'cursor');
+  const cwd = join(dir, 'workspace');
+  mkdirSync(cwd);
+  const access = policy({ projects: [{ name: 'allowed', paths: [cwd], agents: ['cursor'] }] }, ['cursor']);
+  const slug = access.paths('cursor')[0].replace(/[^a-z0-9]+/gi, '-').replace(/^-/, '');
+  json('projects/' + slug + '/agent-transcripts/chat.jsonl',
+    { role: 'user', content: 'Question' });
+  json('projects/unrelated/agent-transcripts/other.jsonl',
+    { role: 'user', content: 'private' });
+  mkdirSync(hosts.cursorStorage);
+  const db = new DatabaseSync(join(hosts.cursorStorage, 'state.vscdb'));
+  try {
+    db.exec('CREATE TABLE cursorDiskKV(key TEXT PRIMARY KEY,value TEXT)');
+    const put = (key, row) => db.prepare('INSERT INTO cursorDiskKV VALUES(?,?)').run(key, JSON.stringify(row));
+    put('composerData:chat', { fullConversationHeadersOnly: [{ bubbleId: 'a' }] });
+    put('bubbleId:a', { type: 2, text: 'Answer' });
+    put('composerData:old', { cwd, conversation: [{ type: 1, text: 'Older question' }] });
+    put('composerData:outside', { cwd: dir });
+    put('bubbleId:outside:x', { type: 1, text: 'private' });
+  } finally {
+    db.close();
+  }
+  assert.equal(run({ policy: access }).added, 3);
+  const events = store.events();
+  assert.ok(events.every(e => e.projectId === access.ids[0]));
+  assert.deepEqual(events.map(e => e.text).sort(), ['Answer', 'Older question', 'Question']);
+  const session = events.find(e => e.text === 'Question').sessionId;
+  assert.deepEqual(store.events({ session }).map(e => e.text), ['Question', 'Answer']);
+  assert.equal(run({ policy: access, full: true }).added, 0);
 });

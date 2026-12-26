@@ -3,7 +3,12 @@ import { posix, resolve, dirname, basename, join } from 'node:path';
 import { existsSync, realpathSync, lstatSync } from 'node:fs';
 
 export function roots(env = process.env, home = homedir()) {
+  const config = process.platform === 'win32' ? env.APPDATA || join(home, 'AppData/Roaming') :
+    process.platform === 'darwin' ? join(home, 'Library/Application Support') :
+    env.XDG_CONFIG_HOME || join(home, '.config');
   return {
+    cursor: resolve(env.CURSOR_HOME || join(home, '.cursor')),
+    cursorStorage: resolve(env.CURSOR_GLOBAL_STORAGE || join(config, 'Cursor/User/globalStorage')),
     claude: resolve(env.CLAUDE_CONFIG_DIR || join(home, '.claude')),
     codex: resolve(env.CODEX_HOME || join(home, '.codex')),
     antigravity: resolve(env.ANTIGRAVITY_HOME || join(home, '.gemini/antigravity')),

@@ -1,8 +1,9 @@
+import type { Agent } from './model/types.js';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 
-export function hooksConfig(dir: string, agent: string) {
+export function hooksConfig(dir: string, agent: Agent) {
   if (agent === 'opencode') {
     const plugin = new URL('./entry/opencode-plugin.js', import.meta.url);
     plugin.searchParams.set('data-dir', resolve(dir));
@@ -28,6 +29,8 @@ export function hooksConfig(dir: string, agent: string) {
         Buffer.from(script, 'utf16le').toString('base64');
     }
   }
+  if (agent === 'cursor')
+    return { version: 1, hooks: { sessionStart: [{ command }], beforeSubmitPrompt: [{ command }] } };
   if (agent === 'antigravity') {
     const rules = [{ hooks: [{ type: 'command', command, timeout: 10 }] }];
     return { 'unus': { SessionStart: rules, PreInvocation: rules } };
@@ -36,7 +39,7 @@ export function hooksConfig(dir: string, agent: string) {
   return { hooks: { SessionStart: rules, UserPromptSubmit: rules } };
 }
 
-export function mcpConfig(dir: string, agent: string) {
+export function mcpConfig(dir: string, agent: Agent) {
   const command = process.execPath;
   const args = [fileURLToPath(new URL('./entry/mcp.js', import.meta.url)),
     '--data-dir', resolve(dir), '--agent', agent];

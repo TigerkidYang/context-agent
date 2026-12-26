@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, sep } from 'node:path';
-import type { Agent } from '../model/types.js';
+import { agents, type Agent } from '../model/types.js';
 import { roots, safeDir } from '../platform/paths.js';
 import { Store } from '../store/db.js';
 import { ensureIndex } from '../store/docs.js';
@@ -10,9 +10,10 @@ import { claude } from './claude.js';
 import { codex } from './codex.js';
 import { opencode } from './opencode.js';
 import { antigravity } from './antigravity.js';
+import { cursor, transcripts } from './cursor.js';
 
 const adapters = { claude, codex, antigravity, opencode };
-export const agents = Object.keys(adapters) as Agent[];
+export { agents };
 export function sync(
   store: Store,
   options: {
@@ -40,7 +41,8 @@ export function sync(
         options.denied,
       );
       store.transaction(() => {
-        if (!existsSync(c.root)) c.stats.missing++;
+        if (agent === 'cursor') cursor(c, hosts.cursorStorage);
+        else if (!existsSync(c.root)) c.stats.missing++;
         else adapters[agent](c);
         c.flush();
       });
@@ -53,6 +55,7 @@ export function sync(
 
 export const checks: Record<Agent, Record<string, Record<string, string>>> = {
   claude: {},
+  cursor: { 'state.vscdb': { cursorDiskKV: 'key,value' } },
   codex: {
     'state_5.sqlite': { threads: 'id,cwd' },
     'thread_history_1.sqlite': { thread_items: 'thread_id,turn_id,item_id,item_json' },
@@ -72,7 +75,7 @@ export function doctor(dir: string, hosts = roots()) {
   dir = safeDir(dir, hosts);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return agents.map((agent) => {
-    const root = hosts[agent];
+    const root = agent === 'cursor' ? hosts.cursorStorage ?? hosts.cursor : hosts[agent];
     const result = {
       agent,
       exists: existsSync(root),
@@ -82,6 +85,15 @@ export function doctor(dir: string, hosts = roots()) {
       versions: {} as Record<string, number | string>,
     };
     try {
+      if (agent === 'cursor' && existsSync(hosts.cursor)) {
+        result.exists = true;
+        result.sessions = [...transcripts(hosts.cursor)].length;
+        if (!existsSync(join(root, 'state.vscdb'))) {
+          result.readable = true;
+          result.health = 'ok';
+          return result;
+        }
+      }
       readdirSync(root);
       result.readable = true;
       if (agent === 'claude') {
