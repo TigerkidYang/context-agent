@@ -151,9 +151,12 @@ export async function serveUi(store: Store, port: number, controls: Controls) {
         const { ids } = controls.refresh().policy;
         return send(readConfig(dir).projects.map(({ name, paths, agents }, index) => {
           const id = ids[index];
+          const visible = JSON.stringify(agents);
           const counts = store.query(`SELECT count(*) sessionCount,max(last_event_ms) lastActivityMs,
-            (SELECT count(*) FROM injections WHERE project_id=?) briefCount FROM sessions WHERE project_id=?`)
-            .get(id, id);
+            (SELECT count(*) FROM injections i JOIN sessions s ON s.id=i.session_id
+              WHERE i.project_id=? AND s.agent IN (SELECT value FROM json_each(?))) briefCount
+            FROM sessions WHERE project_id=? AND agent IN (SELECT value FROM json_each(?))`)
+            .get(id, visible, id, visible);
           return { id, index, name, paths, agents, docCount: listDocs(dir, id).length, ...counts };
         }));
       }
@@ -180,8 +183,9 @@ export async function serveUi(store: Store, port: number, controls: Controls) {
       if (!project) return missing();
       const [, projectId, action] = project;
       const edit = method === 'POST' && action === 'doc' ? await body(req) : undefined;
-      if (!controls.refresh().policy.ids.includes(projectId)) return missing();
-      if (method === 'GET' && action === 'snapshot') return send(snapshot(projectId));
+      const access = controls.refresh().policy;
+      if (!access.ids.includes(projectId)) return missing();
+      if (method === 'GET' && action === 'snapshot') return send(snapshot(projectId, access.projectAgents(projectId)));
       if (!edit) return missing();
       const { path, content, expectedMtimeMs } = edit;
       if (typeof path !== 'string' || typeof content !== 'string') throw Error();

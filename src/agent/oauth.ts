@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, randomBytes, randomUUID, verify, type JsonWebKey } from 'node:crypto';
 import { createServer } from 'node:http';
-import { credentials, updateCredentials, type Tokens } from '../store/credentials.js';
-import { clientId, readConfig, saveConfig } from '../store/config.js';
+import { assertNoEmbeddedSecret, credentials, updateCredentials, type Tokens } from '../store/credentials.js';
+import { clientId, readConfig, saveConfig, validateModel } from '../store/config.js';
 
 const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
@@ -52,9 +52,12 @@ export async function startLogin(dir: string, options: {
   const saved = readConfig(dir).model;
   const requested = clientId(options.clientId ?? process.env.UNUS_OPENAI_OAUTH_CLIENT_ID ??
     saved?.oauthClientId ?? registration);
-  const existingHost = credentials(dir).hostId;
-  const hostId = existingHost ?? randomUUID();
-  if (!existingHost) updateCredentials(dir, { hostId });
+  const model = options.model ?? (saved?.authMode === 'openai-oauth' ? saved.model : undefined);
+  validateModel({ authMode: 'openai-oauth', backend: 'openai-responses', model });
+  const { hostId, oauthGeneration } = updateCredentials(dir, current => {
+    assertNoEmbeddedSecret([model, requested], current);
+    return current.hostId ? {} : { hostId: randomUUID() };
+  });
   const state = random(), nonce = random(), verifier = random();
   const timeout = AbortSignal.timeout(options.timeoutMs ?? 180_000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
@@ -70,7 +73,7 @@ export async function startLogin(dir: string, options: {
   const redirect_uri = 'http://' + host + '/auth/callback';
   const url = new URL('/api/accounts/authorize', issuer);
   url.search = new URLSearchParams({
-    client_id: requested, ext_agent_host_id: hostId,
+    client_id: requested, ext_agent_host_id: hostId!,
     ...(requested === registration ? { agent_name_hint: 'Unus' } : {}),
     response_type: 'code', redirect_uri, resource, state, nonce,
     scope: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct',
@@ -105,24 +108,19 @@ export async function startLogin(dir: string, options: {
       if (!code || params.getAll('code').length !== 1 || params.getAll('client_id').length > 1 ||
           params.has('error') || id === registration || (requested !== registration && requested !== id))
         throw Error();
+      assertNoEmbeddedSecret([model, id], credentials(dir));
       const data = await exchange({ grant_type: 'authorization_code', client_id: id,
         code, redirect_uri, code_verifier: verifier }, signal);
       if (!data.refresh_token || !data.scope) throw Error();
       const subject = await identity(data.id_token, id, nonce, signal);
       signal.throwIfAborted();
-      const previous = credentials(dir).oauth;
-      if (previous?.clientId === id && previous.subject !== subject) throw Error();
-      const config = readConfig(dir);
-      config.model = { authMode: 'openai-oauth', backend: 'openai-responses', oauthClientId: id,
-        model: options.model ?? (saved?.authMode === 'openai-oauth' ? saved.model : undefined) };
-      updateCredentials(dir, { oauth: { clientId: id, subject, accessToken: data.access_token,
-        refreshToken: data.refresh_token, expiresAt: Date.now() + data.expires_in * 1000 } });
-      try {
-        saveConfig(dir, config);
-      } catch (error) {
-        updateCredentials(dir, { oauth: previous });
-        throw error;
-      }
+      updateCredentials(dir, current => {
+        if (current.oauth?.clientId === id && current.oauth.subject !== subject) throw Error();
+        assertNoEmbeddedSecret([model, id], current, data.access_token, data.refresh_token);
+        return { oauth: { clientId: id, subject, accessToken: data.access_token,
+          refreshToken: data.refresh_token, expiresAt: Date.now() + data.expires_in * 1000 } };
+      }, oauthGeneration, () => saveConfig(dir, { ...readConfig(dir),
+        model: { authMode: 'openai-oauth', backend: 'openai-responses', oauthClientId: id, model } }));
       page(200, 'Connected to ChatGPT. You can close this tab and return to Unus.');
       resolve();
     } catch {
@@ -138,32 +136,34 @@ export async function startLogin(dir: string, options: {
 }
 
 const flights = new Map<string, Promise<string>>();
-async function rotate(dir: string, old: Tokens) {
+async function rotate(dir: string, old: Tokens, generation: number) {
   const data = await exchange({ grant_type: 'refresh_token', client_id: old.clientId,
     refresh_token: old.refreshToken }, AbortSignal.timeout(15_000));
-  const current = credentials(dir).oauth;
-  if (!current || current.refreshToken !== old.refreshToken) throw Error('Session changed');
   updateCredentials(dir, { oauth: { ...old, accessToken: data.access_token,
-    refreshToken: data.refresh_token ?? old.refreshToken, expiresAt: Date.now() + data.expires_in * 1000 } });
+    refreshToken: data.refresh_token ?? old.refreshToken, expiresAt: Date.now() + data.expires_in * 1000 } }, generation);
   return data.access_token as string;
 }
 
 export async function accessToken(dir: string, rejected?: string) {
-  const old = credentials(dir).oauth;
+  const { oauth: old, oauthGeneration = 0 } = credentials(dir);
   if (!old) throw Error('Sign in with ChatGPT first');
   if (rejected ? old.accessToken !== rejected : old.expiresAt > Date.now() + 60_000) return old.accessToken;
-  let pending = flights.get(dir);
+  const key = JSON.stringify([dir, oauthGeneration]);
+  let pending = flights.get(key);
   if (!pending) {
-    pending = rotate(dir, old).catch(() => { throw Error('OpenAI refresh failed'); })
-      .finally(() => flights.delete(dir));
-    flights.set(dir, pending);
+    pending = rotate(dir, old, oauthGeneration).catch(() => { throw Error('OpenAI refresh failed'); })
+      .finally(() => flights.delete(key));
+    flights.set(key, pending);
   }
   return pending;
 }
 
 export async function logout(dir: string) {
-  const old = credentials(dir).oauth;
-  updateCredentials(dir, { oauth: undefined });
+  let old: Tokens | undefined;
+  updateCredentials(dir, current => {
+    old = current.oauth;
+    return { oauth: undefined };
+  });
   if (!old) return;
   // Clear locally even if the network or revocation service is unavailable.
   try {

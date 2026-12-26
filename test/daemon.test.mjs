@@ -655,3 +655,44 @@ test('Cursor sessionStart claims once, fails open and filters watched echoes', a
   await stop();
   assert.deepEqual(invoke(input), {});
 });
+
+test('saved model wins over inherited provider and broken credentials leave collection running', async t => {
+  const { env, dir, cwd, start, ipc, claude } = fixture(t);
+  mkdirSync(dir);
+  env.UNUS_LLM_PROVIDER = 'mock';
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({
+    projects: [{ name: 'A', paths: [cwd], agents: ['claude', 'codex'] }],
+    model: { authMode: 'openai-oauth', backend: 'openai-responses' },
+  }));
+  const store = await start(false, false);
+  assert.equal((await ipc({ op: 'ping' })).mode, 'collect');
+  writeFileSync(join(dir, 'secrets.json'), '{');
+  claude({ uuid: 'live', message: { role: 'user', content: 'still watching' } });
+  await until(() => store.events().some(e => e.text === 'still watching'));
+  assert.equal((await ipc({ op: 'ping' })).mode, 'collect');
+});
+
+test('explicit provider overrides saved model at startup', async t => {
+  const { dir, start, ipc } = fixture(t);
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ projects: [],
+    model: { authMode: 'openai-oauth', backend: 'openai-responses' } }));
+  await start(true, false);
+  assert.equal((await ipc({ op: 'ping' })).mode, 'inference');
+});
+
+test('Cursor watcher retries unchanged transcripts when composer roots arrive', async t => {
+  const { env, cwd, start } = fixture(t);
+  const folder = join(env.CURSOR_HOME, 'projects', 'unknown', 'agent-transcripts');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'late.jsonl'), '{"role":"user","content":"late prompt"}\n');
+  const store = await start();
+  assert.ok(!store.events().some(e => e.agent === 'cursor'));
+  mkdirSync(env.CURSOR_GLOBAL_STORAGE);
+  const db = new DatabaseSync(join(env.CURSOR_GLOBAL_STORAGE, 'state.vscdb'));
+  db.exec('CREATE TABLE cursorDiskKV(key TEXT PRIMARY KEY,value TEXT)');
+  db.prepare("INSERT INTO cursorDiskKV VALUES('composerData:late',?)")
+    .run(JSON.stringify({ workspace_roots: [env.CURSOR_HOME, cwd] }));
+  db.close();
+  await until(() => store.events().some(e => e.text === 'late prompt'));
+});

@@ -270,9 +270,42 @@ test('live model changes switch inference and keep saved keys scoped to the endp
   turn('first');
   await event('curate_done');
   assert.deepEqual(calls[0], ['/v1/chat/completions', 'first', 'Bearer ' + key]);
+  turn('second');
+  await event('turn_event');
   const next = await api('model', 'PUT', { ...model, model: 'second', baseUrl: model.baseUrl + '/other' });
   assert.equal(next.hasApiKey, false);
-  turn('second');
   await event('curate_done');
   assert.deepEqual(calls.at(-1), ['/v1/other/chat/completions', 'second', undefined]);
+});
+
+test('snapshot applies participating agents before history limits and invalidates cached totals', async t => {
+  const { api, dir, project, turn, event } = await fixture(t);
+  turn('visible');
+  const { id } = await api('projects', 'POST', project);
+  await event('config_updated');
+  await event('config_updated');
+  const db = new Store(dir);
+  try {
+    const [source] = db.events();
+    db.query("INSERT INTO sessions SELECT 'hidden','cursor','h',lane,project_id,worktree_id,cwd,activity,epoch,last_event_ms,focus_json,meta_json FROM sessions LIMIT 1").run();
+    for (let i = 0; i <= 51; i++) {
+      const session = i ? 'hidden' : source.sessionId;
+      db.query("INSERT INTO injections VALUES(?,?,?,0,'claimed',?,'[]','body',?,999,NULL)")
+        .run('b' + i, id, session, 'fp' + i, i);
+      if (i) db.event({ ...source, id: 't' + i, turnId: 'turn' + i, sessionId: session, occurredAt: Date.now() + i });
+    }
+    const snapshot = () => api('projects/' + id + '/snapshot');
+    const visible = await snapshot();
+    assert.equal(visible.stats.turns, 1);
+    assert.equal(visible.stats.briefs, 1);
+    assert.equal(visible.turns[0].agent, 'claude');
+    assert.deepEqual(visible.briefs.map(b => b.id), ['b0']);
+    await api('projects/0', 'PATCH', { ...project, agents: ['cursor'] });
+    const hidden = await snapshot();
+    assert.equal(hidden.stats.turns, 51);
+    assert.equal(hidden.turns.length, 50);
+    assert.equal(hidden.stats.briefs, 51);
+  } finally {
+    db.close();
+  }
 });

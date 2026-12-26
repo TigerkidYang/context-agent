@@ -48,6 +48,7 @@ function lock(dir: string) {
 }
 
 const windowMs = 30 * 60_000;
+type Batch = { events: UnifiedEvent[]; fresh: Set<string>; due: number; first: number };
 function scheduler(
   store: Store,
   provider: ModelProvider,
@@ -55,6 +56,7 @@ function scheduler(
   access: Policy,
   refresh: () => void,
   telemetry: Telemetry,
+  pending: Map<string, Batch>,
 ) {
   function allowed(projectId: string, id: string) {
     const row = store.query('SELECT agent,cwd FROM sessions WHERE id=? AND project_id=?').get(id, projectId);
@@ -76,8 +78,6 @@ function scheduler(
     changes.push(change);
     telemetry.publish({ type: 'briefs_invalidated', projectId, count: change.invalidated });
   });
-  type Batch = { events: UnifiedEvent[]; fresh: Set<string>; due: number; first: number };
-  const pending = new Map<string, Batch>();
   const active = new Map<string, number>();
   const prompted = new Set<string>();
   let running: Promise<void> | undefined;
@@ -85,7 +85,7 @@ function scheduler(
   const warming = new Map<string, string[]>();
   let collecting: { projectId: string; claims: Set<string> } | undefined;
 
-  let activeBatch: { project: string; controller: AbortController } | undefined;
+  let activeBatch: { project: string; batch: Batch; controller: AbortController } | undefined;
   async function processBatch(projectId: string, batch: Batch, signal: AbortSignal) {
     const claims = new Set<string>();
     collecting = { projectId, claims };
@@ -105,6 +105,9 @@ function scheduler(
         changes = [];
         telemetry.publish({ type: 'curate_start', ...span });
         const { written, trace } = await curateTurn(store, runner, rows, { maxSeq, signal });
+        if (signal.aborted) return;
+        const completed = new Set(turn.eventIds);
+        batch.events = batch.events.filter(e => !completed.has(e.id));
         telemetry.publish({ type: 'curate_done', ...span, written, changes, trace,
           durationMs: Date.now() - start });
         if (written.length) changed.set(session, [...(changed.get(session) ?? []), ...written]);
@@ -161,7 +164,7 @@ function scheduler(
       () => {
         pending.delete(project);
         const controller = new AbortController();
-        activeBatch = { project, controller };
+        activeBatch = { project, batch, controller };
         running = processBatch(project, batch, AbortSignal.any([signal, controller.signal]))
           .catch(() => console.error('Project task failed'))
           .finally(() => {
@@ -194,6 +197,13 @@ function scheduler(
     pending.set(project, batch);
     schedule();
   }
+  // Revalidate queued work against the new policy before starting a replacement worker.
+  for (const [project, batch] of pending) {
+    batch.events = batch.events.filter(e => allowed(project, e.sessionId));
+    for (const id of batch.fresh) if (!allowed(project, id)) batch.fresh.delete(id);
+    if (!batch.events.length) pending.delete(project);
+  }
+  schedule();
   return {
     edited(project: string) {
       if (activeBatch?.project === project) activeBatch.controller.abort();
@@ -214,12 +224,22 @@ function scheduler(
     },
     close() {
       clearTimeout(timer);
+      if (activeBatch && !activeBatch.controller.signal.aborted) {
+        const { project, batch } = activeBatch;
+        const newer = pending.get(project);
+        if (newer) {
+          batch.events.push(...newer.events);
+          for (const id of newer.fresh) batch.fresh.add(id);
+        }
+        if (batch.events.length) pending.set(project, batch);
+      }
       return running;
     },
   };
 }
 
-export async function daemon(dir: string, agents: Agent[], poll: number, provider?: ModelProvider, uiPort: number | false = 0) {
+export async function daemon(dir: string, agents: Agent[], poll: number, provider?: ModelProvider,
+  uiPort: number | false = 0, environment?: () => ModelProvider | undefined) {
   dir = safeDir(dir);
   const release = lock(dir);
   let store: Store | undefined;
@@ -233,10 +253,22 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
     let paused = false;
     let version = '';
     const fallback = provider;
+    const backlog = new Map<string, Batch>();
     let modelVersion: string | undefined;
     function reloadModel(config = readConfig(dir), force = false) {
       const m = config.model;
-      const next = JSON.stringify([m, m?.authMode === 'openai-oauth' && credentials(dir).oauth?.clientId]);
+      let next: string;
+      try {
+        const secrets = m && credentials(dir);
+        next = JSON.stringify([m, secrets?.oauth?.clientId, !!secrets?.api]);
+      } catch {
+        if (modelVersion !== 'unavailable') {
+          modelVersion = 'unavailable';
+          stopWorker();
+          provider = undefined;
+        }
+        return;
+      }
       if (!force && modelVersion === next) return;
       const initial = modelVersion === undefined;
       modelVersion = next;
@@ -244,7 +276,7 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
       stopWorker();
       provider = undefined;
       try {
-        provider = m ? configuredProvider(dir, m) : fallback;
+        provider = m ? configuredProvider(dir, m) : fallback ?? environment?.();
       } catch {
         // An unavailable credential leaves collection enabled.
       }
@@ -275,7 +307,7 @@ export async function daemon(dir: string, agents: Agent[], poll: number, provide
     function startWorker() {
       worker = new AbortController();
       if (!paused && provider && current.agents.length)
-        queue = scheduler(db, provider, worker.signal, current, refresh, telemetry);
+        queue = scheduler(db, provider, worker.signal, current, refresh, telemetry, backlog);
     }
     function reset() {
       stopWorker();

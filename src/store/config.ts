@@ -177,7 +177,8 @@ export function policy(config: AppConfig, selected: Agent[]) {
     }
   }
   const paths = (agent: Agent) => bindings.filter(b => b.agents.includes(agent)).map(b => b.rootPath);
-  return { ids, agents, match, paths, count: config.projects.length,
+  const projectAgents = (id: string) => config.projects[ids.indexOf(id)]?.agents ?? [];
+  return { ids, agents, match, paths, projectAgents, count: config.projects.length,
     projects: new Set(bindings.filter(b => b.agents.some(a => agents.includes(a))).map(b => b.project.id)) };
 }
 export type Policy = ReturnType<typeof policy>;

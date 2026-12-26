@@ -19,12 +19,15 @@ export type Entry = Activity & { atMs: number };
 
 export class Telemetry {
   private bus = new EventEmitter().setMaxListeners(0);
-  private curated = new Map<string, number>();
+  private curated = new Map<string, Map<string, number>>();
   private history: Entry[] = [];
 
   publish(event: Activity) {
-    if (event.type === 'curate_done')
-      this.curated.set(event.projectId, (this.curated.get(event.projectId) ?? 0) + 1);
+    if (event.type === 'curate_done') {
+      const counts = this.curated.get(event.projectId) ?? new Map<string, number>();
+      counts.set(event.sessionId, (counts.get(event.sessionId) ?? 0) + 1);
+      this.curated.set(event.projectId, counts);
+    }
     const entry = { ...event, atMs: Date.now() };
     this.history.push(entry);
     if (this.history.length > 300) this.history.shift();
@@ -36,9 +39,12 @@ export class Telemetry {
     return () => this.bus.off('entry', listener);
   }
 
-  recent(project: string) {
-    const events = this.history.filter(e => 'projectId' in e && e.projectId === project);
+  recent(project: string, visible: Set<string>) {
+    const events = this.history.filter(e => 'projectId' in e && e.projectId === project &&
+      (!('sessionId' in e) || visible.has(e.sessionId)));
     const spans = events.filter(e => 'durationMs' in e);
-    return { events, spans, curated: this.curated.get(project) ?? 0 };
+    let curated = 0;
+    for (const [id, count] of this.curated.get(project) ?? []) if (visible.has(id)) curated += count;
+    return { events, spans, curated };
   }
 }

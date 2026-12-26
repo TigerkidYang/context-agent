@@ -1,4 +1,4 @@
-import { credentials, updateCredentials } from '../store/credentials.js';
+import { assertNoEmbeddedSecret, credentials, updateCredentials } from '../store/credentials.js';
 import { readConfig, saveConfig, validateModel, type ModelConfig } from '../store/config.js';
 import { createProvider, type ModelProvider } from './provider.js';
 import { oauthStatus } from './oauth.js';
@@ -31,29 +31,20 @@ export function modelStatus(dir: string, provider?: ModelProvider) {
 
 export function applyModel(dir: string, fields: Record<string, unknown>) {
   const { apiKey, ...rest } = fields;
-  const config = readConfig(dir);
   const m = validateModel(rest as unknown as ModelConfig);
-  m.oauthClientId ??= config.model?.oauthClientId;
-  const previous = credentials(dir);
-  const publicFields = [m.model, m.baseUrl, m.oauthClientId];
-  for (const secret of [apiKey, previous.api?.key, previous.oauth?.accessToken, previous.oauth?.refreshToken]) {
-    if (typeof secret === 'string' && secret && publicFields.some(s => s === secret || (secret.length >= 8 && s?.includes(secret))))
-      throw Error('Credential in public settings');
-  }
-  if (m.authMode === 'openai-oauth') {
-    if (apiKey !== undefined) throw Error('Invalid credential');
-    if (previous.oauth && !configuredProvider(dir, m)) throw Error('Sign out before switching clients');
-  } else {
+  updateCredentials(dir, current => {
+    m.oauthClientId ??= readConfig(dir).model?.oauthClientId;
+    assertNoEmbeddedSecret([m.model, m.baseUrl, m.oauthClientId], current, apiKey);
+    if (m.authMode === 'openai-oauth') {
+      if (apiKey !== undefined) throw Error('Invalid credential');
+      if (current.oauth && m.oauthClientId && current.oauth.clientId !== m.oauthClientId)
+        throw Error('Sign out before switching clients');
+      return {};
+    }
     if (apiKey !== undefined && (typeof apiKey !== 'string' || /[^!-~]/.test(apiKey))) throw Error();
-    const key = apiKey === undefined ? savedKey(dir, m) : apiKey || undefined;
+    const saved = current.api?.endpoint === endpoint(m) ? current.api.key : undefined;
+    const key = apiKey === undefined ? saved : apiKey || undefined;
     createProvider(m.backend, { ...m, apiKey: key });
-    if (apiKey !== undefined)
-      updateCredentials(dir, { api: key ? { endpoint: endpoint(m), key } : undefined });
-  }
-  try {
-    saveConfig(dir, { ...config, model: m });
-  } catch (error) {
-    if (apiKey !== undefined) updateCredentials(dir, { api: previous.api });
-    throw error;
-  }
+    return apiKey === undefined ? {} : { api: key ? { endpoint: endpoint(m), key } : undefined };
+  }, undefined, () => saveConfig(dir, { ...readConfig(dir), model: m }));
 }

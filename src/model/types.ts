@@ -70,6 +70,7 @@ export interface FileTouch {
 
 export interface SourceRef {
   sourceId: string;
+  messageId?: string;
   locator: string; // Examples include jsonl:offset:len and sqlite:table:pk
   hash: string;
 }

@@ -22,7 +22,7 @@
   <a href="#desktop-app">Desktop App</a> ·
   <a href="#agent-support">Agent Support</a> ·
   <a href="#architecture">Architecture</a> ·
-  <a href="README.zh-CN.md">简体中文</a>
+  <a href="README.zh-CN.md">Simplified Chinese</a>
 </p>
 
 ![In side-by-side terminals, Claude Code changes the transfer API. Unus passes the new retry contract to a fresh Codex session, which writes tests for mismatched payloads.](assets/hero-sync.webp)

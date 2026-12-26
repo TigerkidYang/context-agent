@@ -45,7 +45,7 @@ async function main() {
       session: { type: 'string' },
       turns: { type: 'boolean' },
       out: { type: 'string' },
-      provider: { type: 'string', default: process.env.UNUS_LLM_PROVIDER },
+      provider: { type: 'string' },
       model: { type: 'string', default: process.env.UNUS_LLM_MODEL },
       'base-url': { type: 'string', default: process.env.UNUS_LLM_BASE_URL },
       'max-turns': { type: 'string' },
@@ -119,11 +119,12 @@ async function main() {
   if (cmd === 'daemon' || cmd === 'start') {
     const poll = Number(v['poll-ms'] ?? 2000);
     if (!Number.isSafeInteger(poll) || poll < 1 || poll > 2147483647) throw Error('usage');
-    let provider;
-    if (v.provider) {
-      if (v.provider !== 'mock') loadEnv();
+    const backend = v.provider ?? process.env.UNUS_LLM_PROVIDER;
+    function fromEnvironment() {
+      if (!backend) return;
+      if (backend !== 'mock') loadEnv();
       try {
-        provider = createProvider(v.provider as Backend, { model: v.model, baseUrl: v['base-url'] });
+        return createProvider(backend as Backend, { model: v.model, baseUrl: v['base-url'] });
       } catch (error) {
         if (!(error instanceof Error && error.message === 'Missing provider credential')) throw error;
       }
@@ -131,7 +132,8 @@ async function main() {
     const port = Number(v['ui-port'] ?? 0);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('usage');
     process.title = 'Unus';
-    return daemon(dir, selected, poll, provider, v['no-ui'] ? false : port);
+    return daemon(dir, selected, poll, v.provider ? fromEnvironment() : undefined,
+      v['no-ui'] ? false : port, v.provider ? undefined : fromEnvironment);
   }
   if (cmd === 'replay') {
     if (!v.project) throw Error('usage');
@@ -141,7 +143,7 @@ async function main() {
       dataDir: dir,
       out: v.out,
       maxTurns: v['max-turns'] === undefined ? undefined : Number(v['max-turns']),
-      provider: createProvider(v.provider as Backend | undefined, {
+      provider: createProvider((v.provider ?? process.env.UNUS_LLM_PROVIDER) as Backend | undefined, {
         model: v.model,
         baseUrl: v['base-url'],
       }),

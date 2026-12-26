@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, appendFileSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -399,22 +399,26 @@ test('Cursor snapshots a live WAL and pairs repeated messages across sources in 
   }
 });
 
-test('Cursor infers only configured projects and joins headers to standalone bubbles', t => {
+test('Cursor requires verified projects and joins headers to standalone bubbles', t => {
   const { hosts, dir, json, run, store } = fixture(t, 'cursor');
-  const cwd = join(dir, 'workspace');
-  mkdirSync(cwd);
+  const cwd = join(dir, 'a-b', 'c');
+  mkdirSync(cwd, { recursive: true });
   const access = policy({ projects: [{ name: 'allowed', paths: [cwd], agents: ['cursor'] }] }, ['cursor']);
   const slug = access.paths('cursor')[0].replace(/[^a-z0-9]+/gi, '-').replace(/^-/, '');
   json('projects/' + slug + '/agent-transcripts/chat.jsonl',
     { role: 'user', content: 'Question' });
-  json('projects/unrelated/agent-transcripts/other.jsonl',
+  assert.equal(run({ policy: access }).added, 0);
+  const collision = join(dir, 'a', 'b-c');
+  json('projects/' + slug + '/agent-transcripts/collision.jsonl',
+    { role: 'user', cwd: collision, content: 'outside' }, { role: 'user', content: 'still outside' });
+  json('projects/' + slug + '/agent-transcripts/other.jsonl',
     { role: 'user', content: 'private' });
   mkdirSync(hosts.cursorStorage);
   const db = new DatabaseSync(join(hosts.cursorStorage, 'state.vscdb'));
   try {
     db.exec('CREATE TABLE cursorDiskKV(key TEXT PRIMARY KEY,value TEXT)');
     const put = (key, row) => db.prepare('INSERT INTO cursorDiskKV VALUES(?,?)').run(key, JSON.stringify(row));
-    put('composerData:chat', { fullConversationHeadersOnly: [{ bubbleId: 'a' }] });
+    put('composerData:chat', { workspace_roots: [dir, cwd], fullConversationHeadersOnly: [{ bubbleId: 'a' }] });
     put('bubbleId:a', { type: 2, text: 'Answer' });
     put('composerData:old', { cwd, conversation: [{ type: 1, text: 'Older question' }] });
     put('composerData:outside', { cwd: dir });
@@ -429,4 +433,43 @@ test('Cursor infers only configured projects and joins headers to standalone bub
   const session = events.find(e => e.text === 'Question').sessionId;
   assert.deepEqual(store.events({ session }).map(e => e.text), ['Question', 'Answer']);
   assert.equal(run({ policy: access, full: true }).added, 0);
+});
+
+test('Cursor revises paired messages in place and never replays stale content', t => {
+  const { hosts, dir, json, run, replay, store } = fixture(t, 'cursor');
+  mkdirSync(hosts.cursorStorage);
+  const db = new DatabaseSync(join(hosts.cursorStorage, 'state.vscdb'));
+  db.exec('CREATE TABLE cursorDiskKV(key TEXT PRIMARY KEY,value TEXT)');
+  const put = text => db.prepare("INSERT OR REPLACE INTO cursorDiskKV VALUES('bubbleId:chat:one',?)")
+    .run(JSON.stringify({ type: 2, cwd: dir, text }));
+  put('Part');
+  assert.equal(run().added, 1);
+  const id = store.events()[0].id;
+  const row = content => ({ cwd: dir, role: 'assistant', content });
+  const path = json('projects/demo/agent-transcripts/chat.jsonl', row('Partial answer'));
+  assert.equal(run().updated, 1);
+  replay();
+  writeFileSync(path, JSON.stringify(row('Revised')) + '\n');
+  assert.equal(run().updated, 1);
+  assert.equal(store.events()[0].text, 'Revised');
+  put('Another revision');
+  db.close();
+  assert.equal(run().updated, 1);
+  replay();
+  assert.deepEqual(store.events().map(e => [e.id, e.text, e.refs.length]), [[id, 'Another revision', 2]]);
+});
+
+test('Cursor strips split and multiple notes while retaining the surrounding prompt', t => {
+  const { dir, json, run, store } = fixture(t, 'cursor');
+  const file = 'projects/demo/agent-transcripts/chat.jsonl';
+  json(file, { cwd: dir, role: 'user', content: 'start' });
+  run();
+  const { sessionId, projectId } = store.events()[0];
+  store.query("INSERT INTO injections VALUES('note',?,?,0,'claimed','fixture','[]','sample',1,2,1)")
+    .run(projectId, sessionId);
+  json(file, { role: 'user', content: ['Before <unus-no', 'te id="note" fp="fixture">secret',
+    '</unus-note>after<unus-note>private</unus-note>'].map(text => ({ type: 'text', text })) });
+  run();
+  assert.equal(store.query('SELECT state FROM injections').get().state, 'echoed');
+  assert.deepEqual(store.events().map(e => e.text), ['start', 'Before after']);
 });

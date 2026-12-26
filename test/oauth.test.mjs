@@ -9,10 +9,10 @@ import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createInterface } from 'node:readline';
 import { spawn, spawnSync } from 'node:child_process';
-import { startLogin, accessToken } from '../dist/agent/oauth.js';
+import { startLogin, accessToken, logout } from '../dist/agent/oauth.js';
 import { configuredProvider } from '../dist/agent/settings.js';
 import { readConfig } from '../dist/store/config.js';
-import { credentials } from '../dist/store/credentials.js';
+import { credentials, updateCredentials } from '../dist/store/credentials.js';
 import { daemon } from '../dist/daemon.js';
 import { requestIpc } from '../dist/platform/ipc.js';
 
@@ -189,9 +189,73 @@ test('authenticated login, signed identity, rotation, streaming tools, isolation
     assert.equal(credentials(dir).oauth, undefined);
     assert.equal((await api('status')).provider, null);
     await assert.rejects(provider.generate(req), /Sign in/);
+    badNonce = false;
+    const stale = await startLogin(dir, { clientId: 'issued', model: 'stale' });
+    params = new URL(stale.authorizeUrl).searchParams;
+    const before = credentials(dir).oauthGeneration;
+    const result = spawnSync(process.execPath, ['dist/cli.js', 'auth', 'logout', 'openai', '--data-dir', dir]);
+    assert.equal(result.status, 0);
+    assert.ok(credentials(dir).oauthGeneration > before);
+    await Promise.all([
+      assert.rejects(stale.done, /failed/),
+      fetch(params.get('redirect_uri') + '?code=late&state=' + stale.state).then(r => assert.equal(r.status, 400)),
+    ]);
+    assert.equal(credentials(dir).oauth, undefined);
+    assert.equal(readConfig(dir).model.model, 'test-model');
   } finally {
     server.close();
     await requestIpc(dir, { op: 'stop' }, 2000);
     await running;
   }
+});
+
+test('login rejects embedded secrets and a late refresh cannot replace a new session', async t => {
+  const dir = directory(t);
+  const oauth = { clientId: 'mine', subject: 's', accessToken: 'private-access',
+    refreshToken: 'private-refresh', expiresAt: 0 };
+  updateCredentials(dir, { oauth, api: { endpoint: 'endpoint', key: 'private-api' } });
+  await assert.rejects(startLogin(dir, { clientId: 'prefix-private-api' }), /Credential/);
+  await assert.rejects(startLogin(dir, { model: 'private-access' }), /Credential/);
+  let release;
+  t.mock.method(global, 'fetch', async url => {
+    if (!url.endsWith('/token')) throw Error('offline');
+    await new Promise(resolve => { release = resolve; });
+    return Response.json({ access_token: 'stale', expires_in: 3600 });
+  });
+  const pending = accessToken(dir);
+  await logout(dir);
+  updateCredentials(dir, { oauth: { ...oauth, accessToken: 'new' } });
+  release();
+  await assert.rejects(pending, /refresh failed/);
+  assert.equal(credentials(dir).oauth.accessToken, 'new');
+  assert.equal(credentials(dir).api.key, 'private-api');
+});
+
+test('OAuth SSE requires a blank line, handles split CRLF and cancels oversized streams', async t => {
+  const dir = directory(t);
+  updateCredentials(dir, { oauth: { clientId: 'id', accessToken: 'private-access', expiresAt: Date.now() + 360000 } });
+  const provider = configuredProvider(dir, { authMode: 'openai-oauth', backend: 'openai-responses' });
+  const run = () => provider.generate({ system: '', messages: [], tools: [], maxOutputTokens: 2 });
+  const frame = 'data: {"type":"response.completed","response":{"output":[]}}';
+  let chunks, canceled = false;
+  t.mock.method(global, 'fetch', async () => new Response(new ReadableStream({
+    start(c) {
+      for (const chunk of chunks) c.enqueue(Buffer.from(chunk));
+      c.close();
+    },
+  })));
+  for (const end of ['\r\r', '\n\n', '\r\n\r\n', '\n\r']) {
+    chunks = [...frame + end];
+    assert.equal((await run()).text, '');
+  }
+  for (const end of ['', '\r', '\r\n', '\n']) {
+    chunks = [frame, end];
+    await assert.rejects(run(), /Invalid provider response/);
+  }
+  t.mock.method(global, 'fetch', async () => new Response(new ReadableStream({
+    start(c) { c.enqueue(Buffer.from('data: ' + 'x'.repeat(100000))); },
+    cancel() { canceled = true; },
+  })));
+  await assert.rejects(run(), /Invalid provider response/);
+  assert.equal(canceled, true);
 });

@@ -52,6 +52,10 @@ export function watcher(store: Store, policy: Policy, notify: (event: UnifiedEve
         }
       }
       for (const [path, signature] of next) if (signature !== seen.get(path)) changed.add(path);
+      if (agent === 'cursor' && changed.has(join(hosts.cursorStorage, 'state.vscdb'))) {
+        // A composer can resolve an unchanged, previously locationless transcript.
+        for (const path of next.keys()) if (path.endsWith('.jsonl')) changed.add(path);
+      }
       if (!changed.size) {
         signatures.set(agent, next);
         continue;

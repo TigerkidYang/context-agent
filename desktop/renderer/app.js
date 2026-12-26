@@ -606,8 +606,10 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
     echo: stats.echoed,
     avg: stats.avgClaimMs,
   };
+  turns = turns.filter(r => Object.hasOwn(LI, r.agent));
+  briefs = briefs.filter(b => Object.hasOwn(LI, b.agent));
   const sessions = new Map([...briefs, ...turns].map((r) => [r.sessionId, r.agent]));
-  p.turns = turns.filter(r => Object.hasOwn(LI, r.agent)).map((r, i) => {
+  p.turns = turns.map((r, i) => {
     const no = stats.turns - i,
       intent = r.intent.map((t) => t.replace(/^\[[^\]]+\] /, '')).join(' · ');
     return {
@@ -625,7 +627,7 @@ function projectView({ docs, turns, briefs, stats, events, spans }) {
   });
   const byTurn = new Map(p.turns.map((r) => [r.id, r]));
   p.spans.push(...p.turns);
-  p.dels = briefs.filter(b => Object.hasOwn(LI, b.agent)).map((b) => {
+  p.dels = briefs.map((b) => {
     const t = sec(b.createdMs);
     // Only attribute a source if the note cites a session in this snapshot.
     const citation = b.body.match(/\nSource: *([^\n]*)\n<\/unus-note>$/)?.[1] || '';

@@ -160,22 +160,35 @@ export function valid(s: Schema, v: unknown): boolean {
   return typeof v === s.type && (!s.enum || s.enum.includes(String(v)));
 }
 
-async function responsesStream(res: Response) {
+async function responsesStream(res: Response, maxTokens: number) {
   if (!res.body) throw Error();
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   const items: unknown[] = [];
-  let buffer = '';
+  // Include SSE metadata and repeated delta/item/completion payloads in the wire budget.
+  let remaining = 8192 + 512 * maxTokens;
+  let line = '', afterCR = false;
+  let data: string[] = [];
   try {
     for (;;) {
       const { value, done } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done });
-      if (done) buffer += '\n\n';
-      const frames = buffer.split(/\r?\n\r?\n/);
-      buffer = frames.pop()!;
-      for (const frame of frames) {
-        const payload = frame.split(/\r?\n/).filter(l => l.startsWith('data:'))
-          .map(l => l.slice(5).trimStart()).join('\n');
+      if (done || value.byteLength > remaining) throw Error();
+      remaining -= value.byteLength;
+      for (const char of decoder.decode(value, { stream: true })) {
+        const skip = afterCR && char === '\n';
+        afterCR = char === '\r';
+        if (skip) continue;
+        if (!afterCR && char !== '\n') {
+          line += char;
+          continue;
+        }
+        if (line) {
+          if (line === 'data' || line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+          line = '';
+          continue;
+        }
+        const payload = data.join('\n');
+        data = [];
         if (!payload || payload === '[DONE]') continue;
         const event = JSON.parse(payload);
         if (['error', 'response.failed', 'response.incomplete'].includes(event.type)) throw Error();
@@ -186,7 +199,6 @@ async function responsesStream(res: Response) {
           return { status: 'completed', ...r, output: r.output?.length ? r.output : items };
         }
       }
-      if (done) throw Error();
     }
   } finally {
     await reader.cancel().catch(() => {});
@@ -305,7 +317,7 @@ export function createProvider(
         }
         throw Error('Provider HTTP ' + res.status);
       }
-      const data = await (oauth ? responsesStream(res) : res.json()).catch(() => {
+      const data = await (oauth ? responsesStream(res, maxOutputTokens) : res.json()).catch(() => {
         throw Error('Invalid provider response');
       });
       const toolCalls: ToolCall[] = [],

@@ -137,6 +137,9 @@ export class Collector {
     }
     const old = this.store.query('SELECT cwd,activity,meta_json FROM sessions WHERE id=?').get(id);
     const meta = JSON.parse(String(old?.meta_json ?? '{}'));
+    // Older Cursor sessions may have been inferred from a lossy directory slug.
+    if (this.agent === 'cursor' && !cwd && !info.workspaceRoots && !meta.cursorVerified && !meta.hookSeen) return;
+    if (this.agent === 'cursor' && cwd) meta.cursorVerified = true;
     const candidates = cwd || info.workspaceRoots ? [cwd, ...(info.workspaceRoots ?? [])] : [old?.cwd];
     const match = this.policy?.match(this.agent, candidates);
     if (this.policy && !match) {
@@ -255,15 +258,19 @@ export class Collector {
   private accepted = false;
   private source(path: string, run: (cursor: Row) => Row) {
     if (this.changed && !this.changed.has(path)) return;
-    const id = (this.sourceId = hashKey(this.agent, normalizePath(path)));
-    this.accepted = false;
+    const id = hashKey(this.agent, normalizePath(path));
     const old = this.store.cursor(id);
     if (!existsSync(path)) {
       this.stats.missing++;
       return;
     }
+    const parent = { id: this.sourceId, accepted: this.accepted };
+    this.sourceId = id;
+    this.accepted = false;
     try {
-      const next = run(this.full ? {} : structuredClone(old));
+      // Older Cursor checkpoints have byte offsets but no stable line ordinal.
+      const legacy = this.agent === 'cursor' && path.endsWith('.jsonl') && old.state?.line === undefined;
+      const next = run(this.full || legacy ? {} : structuredClone(old));
       if (!this.policy || this.accepted || !path.endsWith('.jsonl')) this.store.source(id, this.agent, path, next);
     } catch (err) {
       if (
@@ -274,6 +281,9 @@ export class Collector {
       if (/locked|SQLITE_BUSY|EBUSY/.test(String(err))) this.stats.locks++;
       this.stats.errors++;
       if (!this.policy || this.accepted || !path.endsWith('.jsonl')) this.store.source(id, this.agent, path, old, 'degraded');
+    } finally {
+      this.sourceId = parent.id;
+      this.accepted = parent.accepted;
     }
   }
   sql(name: string, read: (db: DatabaseSync, cursor: Row) => void, root = this.root) {
